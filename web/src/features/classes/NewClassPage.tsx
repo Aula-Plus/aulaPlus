@@ -37,6 +37,11 @@ import {
 
 const selectClass = "h-9 rounded-md border bg-background px-3 text-sm disabled:opacity-60"
 
+/** Every objective of a unit: the preselection when the unit is chosen. */
+function allObjectiveIds(unit: PlanUnit | null | undefined): number[] {
+  return unit?.objectives.map((o) => o.id) ?? []
+}
+
 /**
  * Screen 14 «Nueva clase» (ClickUp 86e3jujh0, P14-DEC-01).
  *
@@ -48,8 +53,14 @@ const selectClass = "h-9 rounded-md border bg-background px-3 text-sm disabled:o
  *   and it adds nothing to coverage.
  *
  * The objectives are the teacher's («Qué querés que logren» and the unit's
- * objectives they pick), never the AI's. Only teachers generate classes
- * (P14-DEC-04); the server enforces it, this screen only explains it.
+ * objectives they pick), never the AI's. Choosing a unit ticks all of its
+ * objectives (ClickUp 1dfd3mc6exh): the teacher unticks the ones this class
+ * won't work and adds or rewrites any in «Qué querés que logren»; only the
+ * ticked ones travel to the AI. A unit without objectives invites writing
+ * them by hand there. A link with `?objetivo=` (one objective of screen 13)
+ * gets the same preselection, which already includes that objective. Only
+ * teachers generate classes (P14-DEC-04); the server enforces it, this
+ * screen only explains it.
  */
 export function NewClassPage() {
   const { user } = useAuth()
@@ -83,7 +94,6 @@ function NewClassForm() {
   const [params] = useSearchParams()
   const fixedPlanId = Number(params.get("programa")) || null
   const fixedUnitId = Number(params.get("unidad")) || null
-  const preselectedObjective = Number(params.get("objetivo")) || null
   const fromUnit = fixedPlanId !== null && fixedUnitId !== null
 
   const [options, setOptions] = useState<AnnualPlanOptions | null>(null)
@@ -93,7 +103,7 @@ function NewClassForm() {
   const [groupId, setGroupId] = useState("")
   const [subjectId, setSubjectId] = useState("")
   const [unitId, setUnitId] = useState(fixedUnitId ? String(fixedUnitId) : "")
-  const [objectiveIds, setObjectiveIds] = useState<number[]>(preselectedObjective ? [preselectedObjective] : [])
+  const [objectiveIds, setObjectiveIds] = useState<number[]>([])
   const [focus, setFocus] = useState("")
   const [objectives, setObjectives] = useState("")
   const [date, setDate] = useState(todayIso())
@@ -106,9 +116,12 @@ function NewClassForm() {
   useEffect(() => {
     if (!fromUnit || fixedPlanId === null) return
     fetchAnnualPlan(fixedPlanId)
-      .then(setPlan)
+      .then((detail) => {
+        setPlan(detail)
+        setObjectiveIds(allObjectiveIds(detail.units.find((u) => u.id === fixedUnitId)))
+      })
       .catch(() => setLoadError("No pudimos cargar la unidad del programa anual."))
-  }, [fromUnit, fixedPlanId])
+  }, [fromUnit, fixedPlanId, fixedUnitId])
 
   // Directly: the group-subjects the teacher teaches.
   useEffect(() => {
@@ -154,6 +167,8 @@ function NewClassForm() {
 
   const unit: PlanUnit | null = plan?.units.find((u) => u.id === Number(unitId)) ?? null
   const fixedUnitMissing = fromUnit && plan !== null && unit === null
+  const unitWithoutObjectives = unit !== null && unit.objectives.length === 0
+  const allTicked = unit !== null && unit.objectives.every((o) => objectiveIds.includes(o.id))
 
   function chooseGroup(value: string) {
     setGroupId(value)
@@ -277,7 +292,7 @@ function NewClassForm() {
                 value={unitId}
                 onChange={(e) => {
                   setUnitId(e.target.value)
-                  setObjectiveIds([])
+                  setObjectiveIds(allObjectiveIds(plan?.units.find((u) => u.id === Number(e.target.value))))
                 }}
                 disabled={!plan || plan.units.length === 0}
               >
@@ -335,9 +350,21 @@ function NewClassForm() {
               id="class-objectives"
               value={objectives}
               onChange={(e) => setObjectives(e.target.value)}
-              placeholder="Por ejemplo: que comparen fracciones con material concreto"
+              placeholder={
+                unitWithoutObjectives
+                  ? "Escribí los objetivos de esta clase, por ejemplo: que comparen fracciones con material concreto"
+                  : "Por ejemplo: que comparen fracciones con material concreto"
+              }
               maxLength={2000}
+              aria-describedby={unit ? "class-objectives-hint" : undefined}
             />
+            {unit && (
+              <p id="class-objectives-hint" className="text-xs text-muted-foreground">
+                {unitWithoutObjectives
+                  ? "La unidad no tiene objetivos cargados: escribilos acá a mano."
+                  : "Para agregar otro objetivo o cambiar uno de la unidad, escribilo acá."}
+              </p>
+            )}
           </Field>
           <Field label="Requerimientos específicos (opcional)" htmlFor="class-requirements">
             <Textarea
@@ -350,21 +377,40 @@ function NewClassForm() {
           </Field>
           {unit && (
             <fieldset className="grid gap-2 md:col-span-2">
-              <legend className="text-sm font-medium">Objetivos de la unidad que querés trabajar (opcional)</legend>
-              {unit.objectives.length === 0 ? (
-                <p className="text-sm text-muted-foreground">La unidad todavía no tiene objetivos escritos.</p>
+              <legend className="text-sm font-medium">Objetivos de la unidad para esta clase</legend>
+              {unitWithoutObjectives ? (
+                <p className="text-sm text-muted-foreground">
+                  La unidad todavía no tiene objetivos cargados. Escribí los de esta clase a mano en «Qué querés
+                  que logren».
+                </p>
               ) : (
-                unit.objectives.map((objective) => (
-                  <label key={objective.id} className="flex items-start gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      className="mt-1"
-                      checked={objectiveIds.includes(objective.id)}
-                      onChange={() => toggleObjective(objective.id)}
-                    />
-                    <span>{objective.description}</span>
-                  </label>
-                ))
+                <>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-xs text-muted-foreground">
+                      Vienen todos marcados: desmarcá los que esta clase no va a trabajar. Le llegan a la IA solo los
+                      marcados.
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setObjectiveIds(allTicked ? [] : allObjectiveIds(unit))}
+                    >
+                      {allTicked ? "Desmarcar todos" : "Marcar todos"}
+                    </Button>
+                  </div>
+                  {unit.objectives.map((objective) => (
+                    <label key={objective.id} className="flex items-start gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        className="mt-1"
+                        checked={objectiveIds.includes(objective.id)}
+                        onChange={() => toggleObjective(objective.id)}
+                      />
+                      <span>{objective.description}</span>
+                    </label>
+                  ))}
+                </>
               )}
               <p className="text-xs text-muted-foreground">
                 Los objetivos los escribís vos; la IA no propone objetivos. Los que elijas quedan con esta clase
