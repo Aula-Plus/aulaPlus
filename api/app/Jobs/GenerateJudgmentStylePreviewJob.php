@@ -58,8 +58,7 @@ class GenerateJudgmentStylePreviewJob implements ShouldQueue
             }
 
             $group = $this->preview->group;
-            $rule = $instructions->resolveFor(AIRequestType::Judgment, $group);
-            $system = $instructions->promptText(AIRequestType::Judgment, $rule?->settings)
+            $system = $instructions->promptText(AIRequestType::Judgment, $instructions->settingsFor(AIRequestType::Judgment, $group))
                 ."\n\n".'Respondé ÚNICAMENTE con un objeto JSON válido, sin texto adicional: {"draft": string}';
 
             $text = AnthropicMessages::text($system, $this->userPrompt());

@@ -12,8 +12,9 @@ use Illuminate\Support\Facades\Schema;
  * base, one row per rule. `request_type` is an AIRequestType. A rule without
  * `education_level_id` is the institution-wide one; with a level and no
  * `school_grade_ids` it covers the whole level; with grades it covers that
- * range (or that single grade) of the level. The most specific rule that
- * covers a group wins (P24-DEC-02). `settings` holds the fields of its type
+ * range (or that single grade) of the level. The institution-wide rule is
+ * the base of every group; level and range rules covering a group change only
+ * the fields they write (P24-DEC-02). `settings` holds the fields of its type
  * (tone, words to avoid, what to achieve…): school-written guidance, never
  * student data.
  *

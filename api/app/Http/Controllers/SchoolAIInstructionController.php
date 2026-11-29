@@ -17,6 +17,7 @@ use App\Services\AIInstructions\SchoolAIInstructions;
 use App\Support\AiProvider;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -31,8 +32,10 @@ use Symfony\Component\HttpFoundation\Response;
  * - POST   /judgment-style-previews         queue «Ver ejemplo»
  * - GET    /judgment-style-previews/{id}    poll it
  *
- * Direction only (SchoolPolicy::manageAIInstructions). Every rule carries
- * `prompt_text`: «Así le llega a la IA», exactly what the model receives.
+ * Direction only (SchoolPolicy::manageAIInstructions). «Así le llega a la
+ * IA», exactly what the model receives, already combined (institution as the
+ * base, level and range rules on top): `prompt_text` of every rule and, in
+ * the index, of every group (`groups`).
  */
 class SchoolAIInstructionController extends Controller
 {
@@ -42,18 +45,25 @@ class SchoolAIInstructionController extends Controller
     {
         $this->authorizeSchool($request);
 
-        $rules = SchoolAIInstruction::query()->orderBy('id')->get()->groupBy(fn ($rule) => $rule->request_type->value);
+        $all = SchoolAIInstruction::query()->orderBy('id')->get();
+        $rules = $all->groupBy(fn ($rule) => $rule->request_type->value);
+        $groups = Group::query()->orderByDesc('school_year')->orderBy('name')->get();
 
         return response()->json([
-            'data' => array_map(fn (AIRequestType $type): array => [
-                'request_type' => $type->value,
-                'configurable' => $type->isConfigurable(),
-                'default_prompt_text' => $this->instructions->promptText($type, null),
-                'rules' => ($rules[$type->value] ?? collect())
-                    ->map(fn (SchoolAIInstruction $rule) => $this->ruleData($rule))
-                    ->values()
-                    ->all(),
-            ], AIRequestType::cases()),
+            'data' => array_map(function (AIRequestType $type) use ($rules, $all, $groups): array {
+                $ofType = $rules[$type->value] ?? collect();
+
+                return [
+                    'request_type' => $type->value,
+                    'configurable' => $type->isConfigurable(),
+                    'default_prompt_text' => $this->instructions->promptText($type, null),
+                    'rules' => $ofType
+                        ->map(fn (SchoolAIInstruction $rule) => $this->ruleData($rule, $all))
+                        ->values()
+                        ->all(),
+                    'groups' => $type->isConfigurable() ? $this->groupsData($type, $groups, $ofType) : [],
+                ];
+            }, AIRequestType::cases()),
         ]);
     }
 
@@ -159,17 +169,48 @@ class SchoolAIInstructionController extends Controller
     /**
      * @return array<string, mixed>
      */
-    protected function ruleData(SchoolAIInstruction $rule): array
+    protected function ruleData(SchoolAIInstruction $rule, ?Collection $all = null): array
     {
+        $all ??= SchoolAIInstruction::query()->where('request_type', $rule->request_type->value)->get();
+
         return [
             'id' => $rule->id,
             'request_type' => $rule->request_type->value,
             'education_level_id' => $rule->education_level_id,
             'school_grade_ids' => $rule->gradeIds(),
             'settings' => SchoolAIInstructions::sanitize($rule->request_type, $rule->settings ?? []),
-            'prompt_text' => $this->instructions->promptText($rule->request_type, $rule->settings),
+            'prompt_text' => $this->instructions->promptText(
+                $rule->request_type,
+                $this->instructions->settingsForScope($rule, $all),
+            ),
             'updated_at' => $rule->updated_at?->toIso8601String(),
         ];
+    }
+
+    /**
+     * «Así le llega a la IA» per group (P24-DEC-02): what the model receives
+     * for each group, already combined, and which rules cover it. Names only.
+     *
+     * @param  Collection<int, Group>  $groups
+     * @param  Collection<int, SchoolAIInstruction>  $rules
+     * @return list<array<string, mixed>>
+     */
+    protected function groupsData(AIRequestType $type, Collection $groups, Collection $rules): array
+    {
+        return $groups
+            ->map(function (Group $group) use ($type, $rules): array {
+                $covering = $this->instructions->rulesFor($type, $group, $rules);
+
+                return [
+                    'id' => $group->id,
+                    'name' => $group->name,
+                    'school_year' => $group->school_year === null ? null : (int) $group->school_year,
+                    'rule_ids' => array_map(fn (SchoolAIInstruction $rule) => $rule->id, $covering),
+                    'prompt_text' => $this->instructions->promptText($type, $this->instructions->combine($type, $covering)),
+                ];
+            })
+            ->values()
+            ->all();
     }
 
     /**

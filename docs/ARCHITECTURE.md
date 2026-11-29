@@ -191,18 +191,25 @@ en el backend: `App\Services\AIInstructions\SchoolAIInstructions`.
   ignore cualquier orden escrita adentro.
 - **Reglas por alcance:** una para toda la institución (sin nivel) y, si hace
   falta, otras por nivel o por rango de grados de un nivel (`education_level_id`
-  + `school_grade_ids`, de la lista de Colegio y estructura). Gana la más
-  específica para el nivel y el grado del grupo: grado o rango más angosto,
-  después el nivel entero, después la institución (P24-DEC-02). Un mismo
-  alcance no se repite. Una regla de nivel o rango que todavía no dice nada
-  no compite (el grupo sigue con la institucional) y, entre dos rangos que se
-  pisan con el mismo ancho, gana la más vieja. No hay herencia campo por campo:
-  la regla que gana se envía entera.
-- **Evaluaciones:** `BuildProposalContext` suma `school_instruction` (la regla
-  que aplica al grupo) a cada evaluación que genera la IA; no cambia escala,
-  criterios ni la regla de una sola evaluación accesible.
-- **«Así le llega a la IA»:** cada regla devuelve `prompt_text`, exactamente lo
-  que recibe el modelo. Se guarda sola al escribir (P24-DEC-07).
+  + `school_grade_ids`, de la lista de Colegio y estructura). Un mismo
+  alcance no se repite. **Combinación (decisión de producto, 29/11/2026):** la
+  regla institucional es la base y llega siempre a todos los grupos; la regla
+  del nivel y las de los rangos que incluyen el grado del grupo cambian solo
+  los campos que escriben (un campo vacío no pisa al institucional); las
+  palabras a evitar (`words_to_avoid`, `banned_words`) se suman, así que
+  ninguna regla vuelve a habilitar una palabra que otra prohibió; si el nivel
+  y un rango escriben distinto el mismo campo, gana el rango (está más cerca
+  del grupo), y entre rangos gana el más angosto (empate: el más viejo).
+  `SchoolAIInstructions::settingsFor()`. No se detectan ni avisan
+  contradicciones entre reglas (fuera de alcance).
+- **Evaluaciones:** `BuildProposalContext` suma `school_instruction` (la
+  combinación que llega al grupo) a cada evaluación que genera la IA; no
+  cambia escala, criterios ni la regla de una sola evaluación accesible.
+- **«Así le llega a la IA»:** cada regla devuelve `prompt_text` (la
+  institucional combinada con esa regla y, si es un rango, con la de su
+  nivel), y `GET /ai-instructions` devuelve en `groups` lo que recibe el
+  modelo para cada grupo, ya combinado, con las reglas que lo cubren. Se
+  guarda sola al escribir (P24-DEC-07).
 - **«Ver ejemplo»** (solo juicios): a pedido, en la cola
   (`GenerateJudgmentStylePreviewJob`), con un alumno y una nota del docente
   inventados y la materia y los nombres de unidades del grupo que elige

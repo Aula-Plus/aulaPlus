@@ -5,6 +5,7 @@ import { SectionCard } from "@/components/ui/section-card"
 import { fetchEducationLevels } from "@/features/groups/groupsApi"
 import {
   aiRequestTypeLabels,
+  type AIInstructionGroupPrompt,
   type AIInstructionSettings,
   type AIInstructionType,
   type EducationLevelOption,
@@ -63,10 +64,13 @@ function ruleScopeLabel(
 /**
  * Screen 24, tabs «Juicios» (P24-JUI-01/02) and «Evaluaciones» (P24-EVA-02)
  * — ClickUp 1dfd3mc4bh6. One rule for the whole institution and, if needed,
- * others for a level or a range of its grades; the most specific wins
- * (P24-DEC-02). Each rule saves on its own while Direction writes
- * (P24-DEC-07) and shows «Así le llega a la IA», exactly what the model
- * receives. The other kinds of request have their place, empty for now.
+ * others for a level or a range of its grades (P24-DEC-02). The institution
+ * rule always reaches every group; a level or range rule changes only the
+ * fields it writes, words to avoid add up, and a range beats its level. The
+ * server combines them; this screen only shows the result. Each rule saves on
+ * its own while Direction writes (P24-DEC-07) and shows «Así le llega a la
+ * IA», already combined, also per group. The other kinds of request have
+ * their place, empty for now.
  */
 export function AIInstructionsTab({ type }: { type: ConfigurableType }) {
   const [types, setTypes] = useState<AIInstructionType[] | null>(null)
@@ -94,7 +98,39 @@ export function AIInstructionsTab({ type }: { type: ConfigurableType }) {
     ...scoped.map((rule) => ({ key: rule.id, label: ruleScopeLabel(rule, levels) })),
   ]
 
+  // Changing one rule changes what reaches other groups (and the combined
+  // «Así le llega a la IA» of the other rules): after each save the combined
+  // texts are asked again. Only those texts are taken, never the fields, so a
+  // late answer cannot undo what Direction is writing; only the newest answer
+  // counts.
+  const refreshSeq = useRef(0)
+  function refreshCombined() {
+    const seq = ++refreshSeq.current
+    aiInstructionsApi
+      .fetchAIInstructions()
+      .then((fresh) => {
+        if (seq !== refreshSeq.current) return
+        setTypes(
+          (all) =>
+            all?.map((t) => {
+              const next = fresh.find((f) => f.request_type === t.request_type)
+              if (!next) return t
+              return {
+                ...t,
+                groups: next.groups,
+                rules: t.rules.map((r) => {
+                  const updated = next.rules.find((n) => n.id === r.id)
+                  return updated ? { ...r, prompt_text: updated.prompt_text } : r
+                }),
+              }
+            }) ?? null,
+        )
+      })
+      .catch(() => undefined)
+  }
+
   function replaceRule(rule: SchoolAIInstruction) {
+    refreshCombined()
     setTypes((all) =>
       all?.map((t) =>
         t.request_type !== type
@@ -110,6 +146,7 @@ export function AIInstructionsTab({ type }: { type: ConfigurableType }) {
   }
 
   function removeRule(id: number) {
+    refreshCombined()
     setTypes((all) =>
       all?.map((t) => (t.request_type !== type ? t : { ...t, rules: t.rules.filter((r) => r.id !== id) })) ??
       null,
@@ -170,8 +207,8 @@ export function AIInstructionsTab({ type }: { type: ConfigurableType }) {
 
         <p className="mb-3 text-sm text-muted-foreground">
           {selected === "institution"
-            ? "Es la regla de base: se usa en todos los grupos que no tienen una regla para su nivel o su grado."
-            : "Se usa en los grupos de este nivel o rango. Si hay otra regla más específica para un grupo, gana esa."}
+            ? "Es la regla de base: llega siempre a todos los grupos. Las reglas de un nivel o rango solo cambian los campos que completan."
+            : "Cambia solo los campos que completes; lo demás viene de la regla de toda la institución. Las palabras a evitar se suman a las de la institución. Si el nivel y un rango dicen distinto lo mismo, gana el rango."}
         </p>
 
         <RuleEditor
@@ -179,6 +216,11 @@ export function AIInstructionsTab({ type }: { type: ConfigurableType }) {
           type={type}
           rule={current}
           defaultPromptText={entry.default_prompt_text}
+          groups={
+            current === null || selected === "institution"
+              ? (entry.groups ?? [])
+              : (entry.groups ?? []).filter((group) => group.rule_ids.includes(current.id))
+          }
           onSaved={replaceRule}
           onDeleted={removeRule}
           isInstitution={selected === "institution"}
@@ -331,6 +373,7 @@ function RuleEditor({
   type,
   rule,
   defaultPromptText,
+  groups,
   onSaved,
   onDeleted,
   isInstitution,
@@ -339,6 +382,7 @@ function RuleEditor({
   type: ConfigurableType
   rule: SchoolAIInstruction | null
   defaultPromptText: string | null
+  groups: AIInstructionGroupPrompt[]
   onSaved: (rule: SchoolAIInstruction) => void
   onDeleted: (id: number) => void
   isInstitution: boolean
@@ -398,7 +442,9 @@ function RuleEditor({
     }
   }
 
-  const promptText = rule?.prompt_text ?? defaultPromptText
+  const [groupId, setGroupId] = useState<string>("")
+  const group = groups.find((g) => String(g.id) === groupId) ?? null
+  const promptText = (group ? group.prompt_text : rule?.prompt_text) ?? defaultPromptText
 
   return (
     <div className="grid gap-4">
@@ -436,7 +482,7 @@ function RuleEditor({
               </Button>
             }
             title={`¿Borrar la regla «${scopeLabel}»?`}
-            description="Los grupos de este nivel o rango pasan a usar la regla más específica que quede, o la de toda la institución."
+            description="Los grupos de este nivel o rango dejan de recibir lo que cambia esta regla y siguen con la de toda la institución y las demás reglas que los incluyan."
             confirmLabel="Borrar"
             onConfirm={() => {
               setDeleteFailed(false)
@@ -452,8 +498,29 @@ function RuleEditor({
       <details className="rounded-md border p-3">
         <summary className="cursor-pointer text-sm font-medium">Así le llega a la IA</summary>
         <p className="mt-2 text-xs text-muted-foreground">
-          Es exactamente lo que recibe la IA con esta regla. La parte fija de Aula+ no se puede cambiar.
+          {isInstitution
+            ? "Es exactamente lo que recibe la IA en los grupos sin otra regla."
+            : "Es exactamente lo que recibe la IA en los grupos de esta regla: la de toda la institución con los cambios de esta."}{" "}
+          Elegí un grupo para ver lo que le llega a él, con todas sus reglas ya combinadas. La parte fija de Aula+ no
+          se puede cambiar.
         </p>
+        {groups.length > 0 && (
+          <label className="mt-2 grid gap-1 text-sm">
+            <span className="font-medium">Ver para el grupo</span>
+            <select
+              className="rounded-md border px-2 py-1"
+              value={groupId}
+              onChange={(event) => setGroupId(event.target.value)}
+            >
+              <option value="">{isInstitution ? "Grupos sin otra regla" : "Grupos de esta regla"}</option>
+              {groups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.school_year ? `${g.name} (${g.school_year})` : g.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <pre className="mt-2 whitespace-pre-wrap break-words text-xs">{promptText}</pre>
       </details>
     </div>

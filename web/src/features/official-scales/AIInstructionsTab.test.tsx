@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { AuthContext } from "@/features/auth/AuthContext"
 import * as groupsApi from "@/features/groups/groupsApi"
-import type { AIInstructionType, SchoolAIInstruction, User } from "@/types"
+import type { AIInstructionGroupPrompt, AIInstructionType, SchoolAIInstruction, User } from "@/types"
 import { OfficialScalesPage } from "./OfficialScalesPage"
 import * as aiInstructionsApi from "./aiInstructionsApi"
 import { PREVIEW_MAX_POLLS, PREVIEW_POLL_MS } from "./JudgmentPreviewCard"
@@ -38,14 +38,24 @@ function rule(overrides: Partial<SchoolAIInstruction> = {}): SchoolAIInstruction
   }
 }
 
-function types(judgmentRules: SchoolAIInstruction[] = []): AIInstructionType[] {
+function types(
+  judgmentRules: SchoolAIInstruction[] = [],
+  judgmentGroups: AIInstructionGroupPrompt[] = [],
+): AIInstructionType[] {
+  const empty = { default_prompt_text: null, rules: [], groups: [] }
   return [
-    { request_type: "judgment", configurable: true, default_prompt_text: "Base fija de Aula+", rules: judgmentRules },
-    { request_type: "assessment", configurable: true, default_prompt_text: "Base de evaluaciones", rules: [] },
-    { request_type: "annual_plan", configurable: false, default_prompt_text: null, rules: [] },
-    { request_type: "unit", configurable: false, default_prompt_text: null, rules: [] },
-    { request_type: "class_session", configurable: false, default_prompt_text: null, rules: [] },
-    { request_type: "report_summary", configurable: false, default_prompt_text: null, rules: [] },
+    {
+      request_type: "judgment",
+      configurable: true,
+      default_prompt_text: "Base fija de Aula+",
+      rules: judgmentRules,
+      groups: judgmentGroups,
+    },
+    { request_type: "assessment", configurable: true, default_prompt_text: "Base de evaluaciones", rules: [], groups: [] },
+    { request_type: "annual_plan", configurable: false, ...empty },
+    { request_type: "unit", configurable: false, ...empty },
+    { request_type: "class_session", configurable: false, ...empty },
+    { request_type: "report_summary", configurable: false, ...empty },
   ]
 }
 
@@ -60,8 +70,8 @@ function renderPage(path = "/") {
   )
 }
 
-function mockLoad(judgmentRules: SchoolAIInstruction[] = []) {
-  vi.spyOn(aiInstructionsApi, "fetchAIInstructions").mockResolvedValue(types(judgmentRules))
+function mockLoad(judgmentRules: SchoolAIInstruction[] = [], judgmentGroups: AIInstructionGroupPrompt[] = []) {
+  vi.spyOn(aiInstructionsApi, "fetchAIInstructions").mockResolvedValue(types(judgmentRules, judgmentGroups))
   vi.spyOn(aiInstructionsApi, "fetchJudgmentPreviewOptions").mockResolvedValue([
     { id: 5, name: "5.°A", school_year: 2026, subjects: [{ id: 9, name: "Matemática" }] },
   ])
@@ -86,6 +96,60 @@ describe("Evaluación y juicios · «Juicios» and «Evaluaciones» (ClickUp 1df
     // The other kinds of request have their place, empty for now.
     expect(screen.getByText("Planificación anual")).toBeInTheDocument()
     expect(screen.getByText("Resumen de informe")).toBeInTheDocument()
+  })
+
+  it("explains that a level or range rule changes only what it writes, on top of the institution", async () => {
+    mockLoad([rule(), rule({ id: 2, education_level_id: 2, school_grade_ids: [21, 22, 23], settings: {} })])
+    renderPage()
+
+    expect(await screen.findByText(/llega siempre a todos los grupos/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("tab", { name: "De 1° de Primaria a 3° de Primaria" }))
+    expect(screen.getByText(/Cambia solo los campos que completes/)).toBeInTheDocument()
+    expect(screen.getByText(/Las palabras a evitar se suman/)).toBeInTheDocument()
+    expect(screen.getByText(/gana el rango/)).toBeInTheDocument()
+    expect(screen.queryByText(/más específica/)).not.toBeInTheDocument()
+  })
+
+  it("shows «Así le llega a la IA» per group, already combined, and asks again after a save", async () => {
+    const range = rule({
+      id: 2,
+      education_level_id: 2,
+      school_grade_ids: [21],
+      settings: { length: "short" },
+      prompt_text: "Combinada de la regla del rango",
+    })
+    const groups: AIInstructionGroupPrompt[] = [
+      { id: 5, name: "1.°A", school_year: 2026, rule_ids: [1, 2], prompt_text: "Combinada para 1.°A" },
+      { id: 6, name: "6.°B", school_year: 2026, rule_ids: [1], prompt_text: "Solo institucional para 6.°B" },
+    ]
+    mockLoad([rule(), range], groups)
+    const update = vi.spyOn(aiInstructionsApi, "updateAIInstruction").mockResolvedValue(range)
+    renderPage()
+
+    await userEvent.click(await screen.findByRole("tab", { name: "Solo 1° de Primaria" }))
+    expect(screen.getByText("Combinada de la regla del rango")).toBeInTheDocument()
+    const select = screen.getByLabelText("Ver para el grupo")
+    // Only the groups this rule reaches.
+    expect(screen.getByRole("option", { name: "1.°A (2026)" })).toBeInTheDocument()
+    expect(screen.queryByRole("option", { name: "6.°B (2026)" })).not.toBeInTheDocument()
+    await userEvent.selectOptions(select, "5")
+    expect(screen.getByText("Combinada para 1.°A")).toBeInTheDocument()
+
+    const fetch = vi.mocked(aiInstructionsApi.fetchAIInstructions)
+    fetch.mockResolvedValue(
+      types([rule(), range], [{ ...groups[0], prompt_text: "Combinada nueva para 1.°A" }, groups[1]]),
+    )
+    const calls = fetch.mock.calls.length
+    vi.useFakeTimers()
+    fireEvent.change(screen.getByLabelText("Extensión"), { target: { value: "long" } })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(800)
+    })
+    vi.useRealTimers()
+
+    expect(update).toHaveBeenCalled()
+    await waitFor(() => expect(fetch.mock.calls.length).toBeGreaterThan(calls))
+    expect(await screen.findByText("Combinada nueva para 1.°A")).toBeInTheDocument()
   })
 
   it("creates the institution rule on the first change and saves on its own", async () => {

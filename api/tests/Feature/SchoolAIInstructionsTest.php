@@ -135,37 +135,162 @@ it('saves the fields and returns «Así le llega a la IA» as sent', function ()
         ->toContain('Palabras que no van en las consignas: trampa, obvio');
 });
 
-it('applies the most specific rule: grade, then range, then level, then institution', function () {
+it('starts every group from the institution rule and lets level and range rules change only the fields they write', function () {
     $school = School::factory()->create();
     $level = primaryLevel();
     [$first, $second, $third] = $level->grades->take(3)->pluck('id')->all();
     $service = app(SchoolAIInstructions::class);
 
-    $said = ['settings' => ['tone' => 'formal']];
-    $institution = aiRule($school, AIRequestType::Judgment);
-    $wholeLevel = aiRule($school, AIRequestType::Judgment, ['education_level_id' => $level->id, ...$said]);
-    $range = aiRule($school, AIRequestType::Judgment, ['education_level_id' => $level->id, 'school_grade_ids' => [$first, $second, $third], ...$said]);
-    $single = aiRule($school, AIRequestType::Judgment, ['education_level_id' => $level->id, 'school_grade_ids' => [$second], ...$said]);
+    aiRule($school, AIRequestType::Judgment, ['settings' => [
+        'tone' => 'close', 'person' => 'third', 'length' => 'medium', 'goal' => 'Meta institucional.', 'show_rubric' => true,
+    ]]);
+    aiRule($school, AIRequestType::Judgment, ['education_level_id' => $level->id, 'settings' => [
+        'person' => 'second', 'length' => 'short',
+    ]]);
+    aiRule($school, AIRequestType::Judgment, ['education_level_id' => $level->id, 'school_grade_ids' => [$first, $second, $third], 'settings' => [
+        'length' => 'long',
+    ]]);
+    aiRule($school, AIRequestType::Judgment, ['education_level_id' => $level->id, 'school_grade_ids' => [$second], 'settings' => [
+        'tone' => 'formal',
+    ]]);
 
     $group = fn (?int $grade, ?int $levelId = null) => Group::factory()->create([
         'school_id' => $school->id, 'education_level_id' => $levelId ?? $level->id, 'school_grade_id' => $grade,
     ]);
 
-    Tenancy::forSchool($school, function () use ($service, $group, $first, $second, $institution, $wholeLevel, $range, $single, $level): void {
-        expect($service->resolveFor(AIRequestType::Judgment, $group($second))->id)->toBe($single->id)
-            ->and($service->resolveFor(AIRequestType::Judgment, $group($first))->id)->toBe($range->id)
-            ->and($service->resolveFor(AIRequestType::Judgment, $group($level->grades->last()->id))->id)->toBe($wholeLevel->id)
-            ->and($service->resolveFor(AIRequestType::Judgment, $group(null))->id)->toBe($wholeLevel->id)
-            ->and($service->resolveFor(AIRequestType::Judgment, Group::factory()->create(['education_level_id' => null]))->id)
-            ->toBe($institution->id)
-            ->and($service->resolveFor(AIRequestType::Assessment, $group($second)))->toBeNull();
+    Tenancy::forSchool($school, function () use ($service, $group, $first, $second, $level): void {
+        $other = EducationLevel::query()->where('key', 'upper_secondary')->firstOrFail();
+
+        // Another level: only the institution.
+        expect($service->settingsFor(AIRequestType::Judgment, $group(null, $other->id)))
+            ->toMatchArray(['tone' => 'close', 'person' => 'third', 'length' => 'medium', 'goal' => 'Meta institucional.', 'show_rubric' => true])
+            // No level at all: the institution still reaches it.
+            ->and($service->settingsFor(AIRequestType::Judgment, Group::factory()->create(['education_level_id' => null]))['tone'])->toBe('close')
+            // Whole level: person and length from the level, the rest from the institution.
+            ->and($service->settingsFor(AIRequestType::Judgment, $group($level->grades->last()->id)))
+            ->toMatchArray(['tone' => 'close', 'person' => 'second', 'length' => 'short', 'goal' => 'Meta institucional.', 'show_rubric' => true])
+            // The range beats the level on the length; person still from the level.
+            ->and($service->settingsFor(AIRequestType::Judgment, $group($first)))
+            ->toMatchArray(['tone' => 'close', 'person' => 'second', 'length' => 'long', 'goal' => 'Meta institucional.'])
+            // The single grade adds its tone on top of everything else.
+            ->and($service->settingsFor(AIRequestType::Judgment, $group($second)))
+            ->toMatchArray(['tone' => 'formal', 'person' => 'second', 'length' => 'long', 'goal' => 'Meta institucional.'])
+            ->and($service->settingsFor(AIRequestType::Assessment, $group($second)))->toBeNull();
     });
 });
 
-it('adds the school indication for the group\'s level to an assessment request', function () {
+it('lets a range rule win over the level rule on the same field, and the level win over the institution', function () {
     $school = School::factory()->create();
     $level = primaryLevel();
-    aiRule($school, AIRequestType::Assessment, ['settings' => ['goal' => 'Para toda la institución.']]);
+    $first = $level->grades->first()->id;
+    $service = app(SchoolAIInstructions::class);
+
+    // Created in the «wrong» order on purpose: the scope decides, not the age.
+    aiRule($school, AIRequestType::Assessment, ['education_level_id' => $level->id, 'school_grade_ids' => [$first], 'settings' => ['goal' => 'Del rango.']]);
+    aiRule($school, AIRequestType::Assessment, ['education_level_id' => $level->id, 'settings' => ['goal' => 'Del nivel.', 'avoid' => 'Evitar del nivel.']]);
+    aiRule($school, AIRequestType::Assessment, ['settings' => ['goal' => 'De la institución.', 'avoid' => 'Evitar institucional.']]);
+    $inRange = Group::factory()->create(['school_id' => $school->id, 'education_level_id' => $level->id, 'school_grade_id' => $first]);
+    $outside = Group::factory()->create(['school_id' => $school->id, 'education_level_id' => $level->id, 'school_grade_id' => $level->grades->last()->id]);
+
+    Tenancy::forSchool($school, function () use ($service, $inRange, $outside): void {
+        expect($service->settingsFor(AIRequestType::Assessment, $inRange))->toMatchArray(['goal' => 'Del rango.', 'avoid' => 'Evitar del nivel.'])
+            ->and($service->settingsFor(AIRequestType::Assessment, $outside))->toMatchArray(['goal' => 'Del nivel.', 'avoid' => 'Evitar del nivel.']);
+    });
+});
+
+it('adds the words to avoid of every rule together, so a level rule cannot re-enable a forbidden word', function () {
+    $school = School::factory()->create();
+    $level = primaryLevel();
+    $first = $level->grades->first()->id;
+    $service = app(SchoolAIInstructions::class);
+
+    aiRule($school, AIRequestType::Judgment, ['settings' => ['words_to_avoid' => 'flojo, vago']]);
+    aiRule($school, AIRequestType::Judgment, ['education_level_id' => $level->id, 'settings' => ['words_to_avoid' => 'Vago, nunca']]);
+    aiRule($school, AIRequestType::Judgment, ['education_level_id' => $level->id, 'school_grade_ids' => [$first], 'settings' => ['words_to_avoid' => 'siempre']]);
+    aiRule($school, AIRequestType::Assessment, ['settings' => ['banned_words' => 'trampa']]);
+    aiRule($school, AIRequestType::Assessment, ['education_level_id' => $level->id, 'settings' => ['banned_words' => 'obvio']]);
+    $group = Group::factory()->create(['school_id' => $school->id, 'education_level_id' => $level->id, 'school_grade_id' => $first]);
+
+    Tenancy::forSchool($school, function () use ($service, $group): void {
+        expect($service->settingsFor(AIRequestType::Judgment, $group)['words_to_avoid'])->toBe('flojo, vago, nunca, siempre')
+            ->and($service->settingsFor(AIRequestType::Assessment, $group)['banned_words'])->toBe('trampa, obvio');
+    });
+});
+
+it('keeps the institution value when a level or range rule leaves a field empty', function () {
+    $school = School::factory()->create();
+    $level = primaryLevel();
+    [$first, $second] = $level->grades->take(2)->pluck('id')->all();
+    $service = app(SchoolAIInstructions::class);
+
+    aiRule($school, AIRequestType::Assessment, ['settings' => ['avoid' => 'Preguntas trampa.', 'banned_words' => 'obvio']]);
+    // Just created with «+ Nueva regla para un nivel o rango», nothing written yet.
+    aiRule($school, AIRequestType::Assessment, ['education_level_id' => $level->id]);
+    aiRule($school, AIRequestType::Assessment, ['education_level_id' => $level->id, 'school_grade_ids' => [$first], 'settings' => ['goal' => '  ', 'avoid' => '']]);
+    $group = Group::factory()->create(['school_id' => $school->id, 'education_level_id' => $level->id, 'school_grade_id' => $first]);
+
+    Tenancy::forSchool($school, function () use ($service, $group): void {
+        expect($service->settingsFor(AIRequestType::Assessment, $group))
+            ->toMatchArray(['goal' => null, 'avoid' => 'Preguntas trampa.', 'banned_words' => 'obvio']);
+    });
+
+    // Two overlapping ranges of the same width: the oldest one has the last
+    // word, and editing the newer one does not change that.
+    aiRule($school, AIRequestType::Assessment, ['education_level_id' => $level->id, 'school_grade_ids' => [$first, $second], 'settings' => ['goal' => 'A']]);
+    $newer = aiRule($school, AIRequestType::Assessment, ['education_level_id' => $level->id, 'school_grade_ids' => [$second, $level->grades[2]->id], 'settings' => ['goal' => 'B']]);
+    $other = Group::factory()->create(['school_id' => $school->id, 'education_level_id' => $level->id, 'school_grade_id' => $second]);
+
+    Tenancy::forSchool($school, function () use ($service, $other, $newer): void {
+        $newer->update(['settings' => ['goal' => 'B, editada']]);
+        expect($service->settingsFor(AIRequestType::Assessment, $other)['goal'])->toBe('A');
+    });
+});
+
+it('shows «Así le llega a la IA» already combined, per group and per rule', function () {
+    $school = School::factory()->create();
+    $level = primaryLevel();
+    $first = $level->grades->first()->id;
+    $institution = aiRule($school, AIRequestType::Judgment, ['settings' => ['tone' => 'formal', 'person' => 'third', 'words_to_avoid' => 'flojo']]);
+    $wholeLevel = aiRule($school, AIRequestType::Judgment, ['education_level_id' => $level->id, 'settings' => ['person' => 'second']]);
+    $range = aiRule($school, AIRequestType::Judgment, ['education_level_id' => $level->id, 'school_grade_ids' => [$first], 'settings' => ['length' => 'short', 'words_to_avoid' => 'nunca']]);
+    $inRange = Group::factory()->create(['school_id' => $school->id, 'name' => '1.°A', 'education_level_id' => $level->id, 'school_grade_id' => $first]);
+    $elsewhere = Group::factory()->create(['school_id' => $school->id, 'name' => '3.°B', 'education_level_id' => null]);
+    Group::factory()->create(['name' => 'De otro colegio']);
+    Sanctum::actingAs(User::factory()->forSchool($school)->director()->create());
+
+    $judgment = collect($this->getJson('/api/v1/ai-instructions')->assertOk()->json('data'))->firstWhere('request_type', 'judgment');
+    $groups = collect($judgment['groups'])->keyBy('id');
+
+    expect($groups->keys()->all())->toEqualCanonicalizing([$inRange->id, $elsewhere->id])
+        ->and($groups[$inRange->id]['rule_ids'])->toBe([$institution->id, $wholeLevel->id, $range->id])
+        ->and($groups[$inRange->id]['prompt_text'])
+        ->toContain('Tono: Formal.')
+        ->toContain('Persona: Segunda persona')
+        ->toContain('Extensión: Breve')
+        ->toContain('Palabras a evitar: flojo, nunca.')
+        ->and($groups[$elsewhere->id]['rule_ids'])->toBe([$institution->id])
+        ->and($groups[$elsewhere->id]['prompt_text'])
+        ->toContain('Persona: Tercera persona')
+        ->not->toContain('Extensión:')
+        ->toContain('Palabras a evitar: flojo.');
+
+    $rules = collect($judgment['rules'])->keyBy('id');
+    expect($rules[$range->id]['prompt_text'])->toBe($groups[$inRange->id]['prompt_text'])
+        ->and($rules[$wholeLevel->id]['prompt_text'])->toContain('Tono: Formal.')->toContain('Persona: Segunda persona')
+        ->and($rules[$wholeLevel->id]['settings']['tone'])->toBeNull();
+
+    // Saving a rule returns its own «Así le llega a la IA» combined too.
+    $text = $this->putJson("/api/v1/ai-instructions/{$wholeLevel->id}", ['settings' => ['person' => 'second', 'length' => 'long']])
+        ->assertOk()
+        ->assertJsonPath('data.settings.tone', null)
+        ->json('data.prompt_text');
+    expect($text)->toContain('Tono: Formal.')->toContain('Extensión: Extensa');
+});
+
+it('adds the school indication combined for the group\'s level to an assessment request', function () {
+    $school = School::factory()->create();
+    $level = primaryLevel();
+    aiRule($school, AIRequestType::Assessment, ['settings' => ['goal' => 'Para toda la institución.', 'avoid' => 'Preguntas sin contexto.']]);
     aiRule($school, AIRequestType::Assessment, ['education_level_id' => $level->id, 'settings' => ['goal' => 'Solo para Primaria.']]);
     $teacher = User::factory()->forSchool($school)->teacher()->create();
     $group = Group::factory()->create(['school_id' => $school->id, 'education_level_id' => $level->id]);
@@ -183,7 +308,8 @@ it('adds the school indication for the group\'s level to an assessment request',
     $context = Tenancy::forSchool($school, fn () => app(BuildProposalContext::class)($proposal));
 
     expect($context['school_instruction'])->toContain('Solo para Primaria.')
-        ->not->toContain('Para toda la institución.');
+        ->not->toContain('Para toda la institución.')
+        ->toContain('Preguntas sin contexto.');
 });
 
 it('tells the model the school text is reference only, in assessment requests', function () {
@@ -285,34 +411,6 @@ it('records an error when the answer is not the expected JSON', function () {
     (new GenerateJudgmentStylePreviewJob($preview))->handle(app(SchoolAIInstructions::class));
 
     expect($preview->refresh()->status)->toBe(JudgmentStylePreviewStatus::Error);
-});
-
-it('ignores a level or range rule that still says nothing, so the institution rule keeps applying', function () {
-    $school = School::factory()->create();
-    $level = primaryLevel();
-    [$first, $second] = $level->grades->take(2)->pluck('id')->all();
-    $service = app(SchoolAIInstructions::class);
-
-    $institution = aiRule($school, AIRequestType::Assessment, ['settings' => ['avoid' => 'Preguntas trampa.']]);
-    // Just created with «+ Nueva regla para un nivel o rango», nothing written yet.
-    aiRule($school, AIRequestType::Assessment, ['education_level_id' => $level->id]);
-    aiRule($school, AIRequestType::Assessment, ['education_level_id' => $level->id, 'school_grade_ids' => [$first], 'settings' => ['goal' => '  ']]);
-    $group = Group::factory()->create(['school_id' => $school->id, 'education_level_id' => $level->id, 'school_grade_id' => $first]);
-
-    Tenancy::forSchool($school, function () use ($service, $group, $institution): void {
-        expect($service->resolveFor(AIRequestType::Assessment, $group)->id)->toBe($institution->id);
-    });
-
-    // Two overlapping ranges of the same width: the oldest one applies, and
-    // editing the newer one does not change that.
-    $older = aiRule($school, AIRequestType::Assessment, ['education_level_id' => $level->id, 'school_grade_ids' => [$first, $second], 'settings' => ['goal' => 'A']]);
-    $newer = aiRule($school, AIRequestType::Assessment, ['education_level_id' => $level->id, 'school_grade_ids' => [$second, $level->grades[2]->id], 'settings' => ['goal' => 'B']]);
-    $other = Group::factory()->create(['school_id' => $school->id, 'education_level_id' => $level->id, 'school_grade_id' => $second]);
-
-    Tenancy::forSchool($school, function () use ($service, $other, $older, $newer): void {
-        $newer->update(['settings' => ['goal' => 'B, editada']]);
-        expect($service->resolveFor(AIRequestType::Assessment, $other)->id)->toBe($older->id);
-    });
 });
 
 it('shows a «Ver ejemplo» only to direction of the same school', function (string $role) {

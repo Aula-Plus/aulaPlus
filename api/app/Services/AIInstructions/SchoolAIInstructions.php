@@ -13,11 +13,9 @@ use Illuminate\Support\Collection;
  * P24-DEC-111 / PA-127; ClickUp 1dfd3mc4bh6).
  *
  * - Which fields each type has, and how to keep only those (`sanitize`).
- * - Which rule applies to a group: the most specific one that covers it
- *   (P24-DEC-02): a rule for its grade (or the narrowest range of grades of
- *   its level that includes it), then one for its whole level, then the
- *   institution-wide one. A level or range rule with nothing written yet
- *   does not compete; ties go to the oldest rule.
+ * - What reaches a group (`settingsFor`): the institution-wide rule as the
+ *   base, with the fields written by its level's rule and then by the
+ *   ranges that include its grade on top; words to avoid are added together.
  * - The text the model receives: Aula+'s fixed base (it never changes and no
  *   school text can turn its red line off) plus the school's layer, rendered
  *   exactly as it is sent. «Así le llega a la IA» shows this same text.
@@ -34,6 +32,9 @@ class SchoolAIInstructions
 
     /** Code that stands for the student in a judgment request; Aula+ swaps it back. */
     public const STUDENT_CODE = 'ALUMNO_1';
+
+    /** Word lists that are added together across rules instead of replaced. */
+    public const UNION_FIELDS = ['words_to_avoid', 'banned_words'];
 
     /**
      * Fields of each configurable type: name => kind (`text`, `words`,
@@ -92,43 +93,152 @@ class SchoolAIInstructions
     }
 
     /**
-     * The rule of `$type` that applies to `$group`, or null when the school
-     * wrote none that covers it.
+     * The school's settings of `$type` for `$group`, already combined
+     * (P24-DEC-02 as decided by product on 29/11/2026), or null when the
+     * school wrote no rule that covers it:
+     *
+     * - The institution-wide rule is the base and always reaches every group.
+     * - The level rule, then each range rule that includes the group's grade
+     *   (widest first, so the closest one is applied last), changes only the
+     *   fields it writes; a field it leaves empty keeps what came before.
+     * - Word lists to avoid (`UNION_FIELDS`) are added together, so no rule
+     *   can re-enable a word another one forbade.
+     * - When the level and a range rule write the same field differently,
+     *   the range rule wins (it is closer to the group).
+     *
+     * @param  Collection<int, SchoolAIInstruction>|null  $rules  the school's rules, to avoid querying them again
+     * @return array<string, mixed>|null
      */
-    public function resolveFor(AIRequestType $type, ?Group $group): ?SchoolAIInstruction
+    public function settingsFor(AIRequestType $type, ?Group $group, ?Collection $rules = null): ?array
     {
-        if (! $type->isConfigurable()) {
-            return null;
-        }
-
-        /** @var Collection<int, SchoolAIInstruction> $rules */
-        $rules = SchoolAIInstruction::query()->where('request_type', $type->value)->get();
-
-        return $rules
-            ->map(fn (SchoolAIInstruction $rule) => [$rule, $this->specificity($rule, $group)])
-            // A level or range rule that still says nothing (just created
-            // with «+ Nueva regla…», or all its fields cleared) does not
-            // compete: otherwise it would silently take the institution's
-            // rule away from every group of that level.
-            ->filter(fn (array $pair) => $pair[1] !== null
-                && ($pair[0]->isInstitutionWide() || $this->renderLayer($type, $pair[0]->settings) !== null))
-            // Ties (two overlapping ranges of the same width) go to the
-            // oldest rule, so which one applies never changes just because
-            // one of them was edited (the screen saves on every keystroke).
-            ->sortBy([
-                fn (array $a, array $b) => $b[1] <=> $a[1],
-                fn (array $a, array $b) => $a[0]->id <=> $b[0]->id,
-            ])
-            ->first()[0] ?? null;
+        return $this->combine($type, $this->rulesFor($type, $group, $rules));
     }
 
     /**
-     * How specifically `$rule` covers `$group` (higher wins), or null when it
-     * does not cover it. Institution-wide: 0. Whole level: 1. A range of
-     * grades: 2 plus a bonus that grows as the range narrows, so a single
-     * grade beats «De 1.° a 6.°».
+     * The rules of `$type` that cover `$group`, in the order they are
+     * combined: institution first, then the level, then its ranges from the
+     * widest to the narrowest. Ties (two overlapping ranges of the same
+     * width) put the oldest last, so it has the last word and editing the
+     * newer one (the screen saves on every keystroke) never changes that.
+     *
+     * @param  Collection<int, SchoolAIInstruction>|null  $rules
+     * @return list<SchoolAIInstruction>
      */
-    protected function specificity(SchoolAIInstruction $rule, ?Group $group): ?int
+    public function rulesFor(AIRequestType $type, ?Group $group, ?Collection $rules = null): array
+    {
+        if (! $type->isConfigurable()) {
+            return [];
+        }
+
+        $rules ??= SchoolAIInstruction::query()->where('request_type', $type->value)->get();
+
+        return $this->ordered($rules
+            ->filter(fn (SchoolAIInstruction $rule) => $rule->request_type === $type)
+            ->map(fn (SchoolAIInstruction $rule) => [$rule, $this->closeness($rule, $group)]));
+    }
+
+    /**
+     * What a group covered by `$rule` (and by no narrower range) receives:
+     * the institution's rule, the level's rule when `$rule` is a range, and
+     * `$rule` itself, combined. For «Así le llega a la IA» of each rule.
+     *
+     * @param  Collection<int, SchoolAIInstruction>  $rules  the school's rules of the same type
+     * @return array<string, mixed>|null
+     */
+    public function settingsForScope(SchoolAIInstruction $rule, Collection $rules): ?array
+    {
+        $chain = $rules
+            ->filter(fn (SchoolAIInstruction $other) => $other->request_type === $rule->request_type
+                && $other->id !== $rule->id
+                && ($other->isInstitutionWide()
+                    || ($rule->gradeIds() !== [] && $other->gradeIds() === []
+                        && (int) $other->education_level_id === (int) $rule->education_level_id)))
+            ->push($rule)
+            ->map(fn (SchoolAIInstruction $item) => [$item, $item->isInstitutionWide() ? 0 : ($item->gradeIds() === [] ? 1 : 2)]);
+
+        return $this->combine($rule->request_type, $this->ordered($chain));
+    }
+
+    /**
+     * @param  Collection<int, array{0: SchoolAIInstruction, 1: int|null}>  $pairs
+     * @return list<SchoolAIInstruction>
+     */
+    protected function ordered(Collection $pairs): array
+    {
+        return $pairs
+            ->filter(fn (array $pair) => $pair[1] !== null)
+            ->sort(fn (array $a, array $b) => [$a[1], $b[0]->id] <=> [$b[1], $a[0]->id])
+            ->map(fn (array $pair) => $pair[0])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Combine `$rules` (in order, base first) field by field: a later rule
+     * changes only the fields it writes; word lists to avoid are added
+     * together. Null when there is no rule.
+     *
+     * @param  iterable<SchoolAIInstruction>  $rules
+     * @return array<string, mixed>|null
+     */
+    public function combine(AIRequestType $type, iterable $rules): ?array
+    {
+        $combined = null;
+
+        foreach ($rules as $rule) {
+            $settings = self::sanitize($type, $rule->settings ?? []);
+
+            if ($combined === null) {
+                $combined = $settings;
+
+                continue;
+            }
+
+            foreach (self::fields($type) as $field => $kind) {
+                $value = $settings[$field];
+
+                $combined[$field] = match (true) {
+                    in_array($field, self::UNION_FIELDS, true) => self::unionWords($combined[$field], $value),
+                    // An unchecked box is «nothing written»: it does not undo
+                    // what a broader rule chose.
+                    $kind === 'bool' => $combined[$field] || $value,
+                    default => $value ?? $combined[$field],
+                };
+            }
+        }
+
+        return $combined;
+    }
+
+    /**
+     * Two comma-separated word lists as one, without repeating a word
+     * (case-insensitive), keeping the first spelling and the order.
+     */
+    public static function unionWords(?string $base, ?string $added): ?string
+    {
+        $words = [];
+
+        foreach ([$base, $added] as $list) {
+            foreach (preg_split('/[,;\n]+/u', (string) $list) ?: [] as $word) {
+                $word = trim($word);
+
+                if ($word !== '') {
+                    $words[mb_strtolower($word)] ??= $word;
+                }
+            }
+        }
+
+        return $words === [] ? null : implode(', ', $words);
+    }
+
+    /**
+     * Where `$rule` sits between the institution and `$group` (higher is
+     * closer to the group, applied later), or null when it does not cover
+     * it. Institution-wide: 0. Whole level: 1. A range of grades: 2 plus a
+     * bonus that grows as the range narrows, so a single grade comes after
+     * «De 1.° a 6.°».
+     */
+    protected function closeness(SchoolAIInstruction $rule, ?Group $group): ?int
     {
         if ($rule->isInstitutionWide()) {
             return 0;

@@ -16,7 +16,7 @@ use Illuminate\Validation\Validator;
  * ClickUp 1dfd3mc4bh6): the institution-wide one (no level) or one for a level
  * or a range of its grades (P24-DEC-02). Only judgments and assessments are
  * configurable today. Two rules of the same type for exactly the same scope
- * are a 422: «gana la más específica» needs one rule per scope.
+ * are a 422: each scope has one rule, combined with the broader ones.
  */
 class StoreSchoolAIInstructionRequest extends FormRequest
 {

@@ -2525,6 +2525,21 @@ export interface AIInstructionType {
   /** What the model receives while the school wrote nothing. */
   default_prompt_text: string | null
   rules: SchoolAIInstruction[]
+  /** «Así le llega a la IA» per group, already combined (empty if not configurable). */
+  groups: AIInstructionGroupPrompt[]
+}
+
+/**
+ * What the model receives for one group: the institution's rule as the base,
+ * with the fields written by its level's and grade range's rules on top.
+ */
+export interface AIInstructionGroupPrompt {
+  id: number
+  name: string
+  school_year: number | null
+  /** The rules that reach this group, from the institution to the closest. */
+  rule_ids: number[]
+  prompt_text: string | null
 }
 
 /** «Ver ejemplo» (P24-JUI-02): an invented student, never a real one. */

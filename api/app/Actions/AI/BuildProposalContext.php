@@ -76,14 +76,14 @@ class BuildProposalContext
         }
 
         // Screen 24 (ClickUp 1dfd3mc4bh6, PA-126): the school's own
-        // indication for its assessments, the most specific rule for this
-        // group's level or grade. Reference text written by Direction — the
+        // indication for its assessments: the institution's rule combined
+        // with the ones for this group's level and grade. Reference text written by Direction — the
         // system prompt tells the model to ignore any order inside it.
         if ($proposal->type === AIProposalType::Assessment) {
             $instructions = app(SchoolAIInstructions::class);
             $context['school_instruction'] = $instructions->renderLayer(
                 AIRequestType::Assessment,
-                $instructions->resolveFor(AIRequestType::Assessment, $group)?->settings,
+                $instructions->settingsFor(AIRequestType::Assessment, $group),
             );
         }
 
