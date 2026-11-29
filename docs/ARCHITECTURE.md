@@ -360,6 +360,21 @@ pantallas; no es un calendario nuevo (P21-DEC-02) ni reemplaza el del colegio
   Dirección alterna «Mi calendario» / «Calendario institucional» en el SPA
   (filtro de vista: sin la carga de evaluaciones / sin su agenda personal;
   el subtítulo, la nota y los chips de tipo siguen a la vista elegida).
+- **«Seguir» y aviso de cambio de fecha** (ClickUp 1dfd3mc56kp, entrega 2,
+  PA-124): cualquier rol suma a su calendario una clase o una evaluación que
+  ya ve (`calendar_follows`, `Follows`, `CalendarFollowController`;
+  `PUT|DELETE /class-sessions/{id}/follow` y `/assessments/{id}/follow`).
+  `follow` = `ClassSessionPolicy::view` para clases; para evaluaciones,
+  `AssessmentPolicy::view` o ver el grupo (la lista «Evaluaciones» del grupo
+  ya la muestra). El feed vuelve a pedir la policy por fila, así que perder
+  acceso la saca del calendario; clases y evaluaciones traen `followed`. Sin
+  listado de clases nuevo: el botón está en la clase (`/clase/{id}`) y en
+  cada evaluación de la lista del grupo. Al cambiar la fecha o la hora de un
+  evento compartido (personal o reunión de la pantalla 10), cada
+  participante menos quien lo cambió — y menos los recién sumados, que
+  reciben la invitación — recibe `CalendarEventRescheduledNotification`
+  («Cambió «…»: ahora es el [fecha] a las [hora]», sin alumno); lugar o
+  detalle no avisan.
 
 ### Glosario (Calendario)
 
@@ -371,6 +386,7 @@ pantallas; no es un calendario nuevo (P21-DEC-02) ni reemplaza el del colegio
 | Generación          | grado (`SchoolGrade`) de los grupos del año |
 | Calendario completo del colegio | `scope=school` del feed          |
 | Reunión             | `CalendarEvent` tipo `meeting` / item `meeting` |
+| Seguir (una clase o evaluación) | `CalendarFollow` (`calendar_follows`) |
 | Cierre de período   | item `period_closing`                    |
 | Etapa de proyecto   | item `project_stage`                     |
 | Tarea (en Calendario)| item `task` (= `ScheduledFollowUp` propio) |

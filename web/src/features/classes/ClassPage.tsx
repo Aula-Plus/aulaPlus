@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { formatDateTime, formatShortDate } from "@/lib/utils"
 import type { ObjectiveCoverage } from "@/features/annual-plans/annualPlansApi"
+import { FollowButton } from "@/features/calendar/FollowButton"
 import { WhyBlock } from "./WhyBlock"
 import {
   classSectionLabels,
@@ -68,6 +69,7 @@ export function ClassPage() {
         ) : (
           <Badge tone="info">Confirmada</Badge>
         )}
+        <FollowButton target={{ kind: "class", id: detail.id }} followed={detail.followed} />
       </PageHeader>
 
       {detail.unit && (

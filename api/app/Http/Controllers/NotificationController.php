@@ -9,6 +9,7 @@ use App\Notifications\AccommodationProposalReturnedNotification;
 use App\Notifications\AlertOverdueNotification;
 use App\Notifications\CalendarEventCancelledNotification;
 use App\Notifications\CalendarEventInvitedNotification;
+use App\Notifications\CalendarEventRescheduledNotification;
 use App\Notifications\CommentSharedNotification;
 use App\Notifications\FollowUpAssignedNotification;
 use App\Notifications\MaterialPublishedNotification;
@@ -210,6 +211,8 @@ class NotificationController extends Controller
         CalendarEventInvitedNotification::class,
         // Its creator deleted a shared event (ClickUp 1dfd3mc56kp, 26/11).
         CalendarEventCancelledNotification::class,
+        // The date or time of a shared event changed (ClickUp 1dfd3mc56kp, 28/11).
+        CalendarEventRescheduledNotification::class,
         AlertOverdueNotification::class,
         AccommodationProposalReturnedNotification::class,
         AccommodationConfirmedNotification::class,

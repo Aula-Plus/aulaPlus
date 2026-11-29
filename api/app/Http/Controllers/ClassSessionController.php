@@ -14,6 +14,7 @@ use App\Models\ClassSession;
 use App\Models\Subject;
 use App\Models\Unit;
 use App\Models\UnitObjective;
+use App\Services\Calendar\Follows;
 use App\Support\SchoolTime;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Http\JsonResponse;
@@ -104,6 +105,9 @@ class ClassSessionController extends Controller
                 'subject' => $class->subject ? ['id' => $class->subject->id, 'name' => $class->subject->name] : null,
                 'date' => $class->date->toDateString(),
                 'status' => $class->status->value,
+                // «Seguir» (PA-124, ClickUp 1dfd3mc56kp): whoever can open the
+                // class may add it to their own calendar.
+                'followed' => app(Follows::class)->isFollowing($request->user(), $class),
                 'closing_result' => $class->closing_result?->value,
             ]);
 
@@ -181,6 +185,9 @@ class ClassSessionController extends Controller
                 ])
                 ->values()
                 ->all(),
+            // «Seguir» (PA-124, ClickUp 1dfd3mc56kp): whoever can open the
+            // class may add it to their own calendar.
+            'followed' => app(Follows::class)->isFollowing($request->user(), $class),
             'closing_result' => $class->closing_result?->value,
             'closed_at' => $class->closed_at?->toIso8601String(),
             'can_close' => $canClose,

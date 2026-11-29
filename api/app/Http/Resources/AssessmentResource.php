@@ -32,6 +32,8 @@ class AssessmentResource extends JsonResource
             'variant_number' => $this->variant_number,
             'administered_at' => $this->administered_at?->toDateString(),
             'created_at' => $this->created_at?->toIso8601String(),
+            // «Seguir» (ClickUp 1dfd3mc56kp): only where the listing set it.
+            'followed' => $this->whenHas('followed_by_me'),
         ];
     }
 }

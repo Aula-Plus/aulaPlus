@@ -23,6 +23,7 @@ import * as subjectsApi from "@/features/subjects/subjectsApi"
 import { useCreationJourney } from "@/features/tracking/creationJourney"
 import * as assessmentsApi from "./assessmentsApi"
 import { AssessmentResultsEditor } from "./AssessmentResultsEditor"
+import { FollowButton } from "@/features/calendar/FollowButton"
 
 const ASSESSMENT_TYPES = Object.keys(assessmentTypeLabels) as [AssessmentType, ...AssessmentType[]]
 
@@ -331,19 +332,23 @@ function AssessmentCard({
               )}
             </div>
           </button>
-          {canManage && (
-            <ConfirmDialog
-              trigger={
-                <Button type="button" variant="destructive" size="sm">
-                  Eliminar
-                </Button>
-              }
-              title="Eliminar evaluación"
-              description="Se eliminarán también las calificaciones cargadas. Esta acción no se puede deshacer."
-              confirmLabel="Eliminar"
-              onConfirm={() => onDelete(assessment.id)}
-            />
-          )}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {/* «Seguir» (PA-124): whoever sees this list may add it to their calendar. */}
+            <FollowButton target={{ kind: "assessment", id: assessment.id }} followed={assessment.followed ?? false} />
+            {canManage && (
+              <ConfirmDialog
+                trigger={
+                  <Button type="button" variant="destructive" size="sm">
+                    Eliminar
+                  </Button>
+                }
+                title="Eliminar evaluación"
+                description="Se eliminarán también las calificaciones cargadas. Esta acción no se puede deshacer."
+                confirmLabel="Eliminar"
+                onConfirm={() => onDelete(assessment.id)}
+              />
+            )}
+          </div>
         </div>
       </CardHeader>
       {open && (

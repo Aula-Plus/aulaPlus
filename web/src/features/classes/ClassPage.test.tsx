@@ -32,6 +32,7 @@ function makeClass(overrides: Partial<ClassDetail> = {}): ClassDetail {
     closing_result: null,
     closed_at: null,
     can_close: true,
+    followed: false,
     closable_now: true,
     proposal: { id: 40, rationale: "Propuse material concreto.", data_used: [], planner: { read: false, reason: "planner_not_available" } },
     ...overrides,

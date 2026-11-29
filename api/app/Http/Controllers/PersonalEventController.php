@@ -89,8 +89,9 @@ class PersonalEventController extends Controller
         $user = $request->user();
         $current = $this->sharedEvents->item($calendarEvent, $user);
         $validated = $request->validated();
+        $before = $this->participants->when($calendarEvent);
 
-        DB::transaction(function () use ($request, $calendarEvent, $current, $validated, $user): void {
+        DB::transaction(function () use ($request, $calendarEvent, $current, $validated, $user, $before): void {
             $calendarEvent->update([
                 ...SharedEvents::attributes([
                     'title' => $current['title'],
@@ -105,9 +106,15 @@ class PersonalEventController extends Controller
                     : $calendarEvent->student_id,
             ]);
 
+            $previousIds = $this->participants->participantIds($calendarEvent);
             if ($request->inviteeIds() !== null) {
                 $this->participants->syncInvitees($calendarEvent, $this->invitees($request), $user);
             }
+
+            // New date or time → «Cambió…» to who was already in it (the
+            // ones just added got the invitation with the new date).
+            $added = array_values(array_diff($this->participants->participantIds($calendarEvent), $previousIds));
+            $this->participants->notifyRescheduled($calendarEvent->fresh(), $before, $user, $added);
         });
 
         return response()->json(['data' => $this->sharedEvents->item($calendarEvent->fresh(), $user)]);

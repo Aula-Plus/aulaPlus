@@ -207,6 +207,8 @@ export interface ClassDetail {
   closing_result: ObjectiveCoverage | null
   closed_at: string | null
   can_close: boolean
+  /** Whether the caller follows it («Seguir», ClickUp 1dfd3mc56kp): it is in their calendar. */
+  followed: boolean
   closable_now: boolean
   proposal: { id: number; rationale: string | null; data_used: DataUsed[]; planner: PlannerNote | null } | null
 }
