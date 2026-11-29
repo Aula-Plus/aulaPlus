@@ -4,6 +4,7 @@ namespace App\Actions\AI;
 
 use App\Models\Unit;
 use App\Services\Units\UnitPlanner;
+use App\Support\StudentNameMatcher;
 
 /**
  * What the AI reads of the unit's planner for a class proposal (screen 13
@@ -25,6 +26,12 @@ use App\Services\Units\UnitPlanner;
  *   which already reach the AI aggregated as pedagogical actions in
  *   `accommodation_input` (CLAUDE.md rule 11 — never names nor per-student
  *   detail), so the field only points there.
+ *
+ * Every text is free text typed by staff and leaves for a third-party API,
+ * so each one goes through {@see StudentNameMatcher} in its strict mode (any
+ * name part of a student of the group, or the full name of any student of
+ * the school) and the names are replaced by «…», as `StudentMarkCleaner`
+ * does with materials (CLAUDE.md rule 11).
  */
 class BuildUnitPlannerInput
 {
@@ -44,6 +51,7 @@ class BuildUnitPlannerInput
         }
 
         $planner = $this->planner->withValues($unit);
+        $names = StudentNameMatcher::forGroup($unit->annualPlan->group);
         $fields = [];
         $differentiation = false;
         $resourcesShown = false;
@@ -69,16 +77,16 @@ class BuildUnitPlannerInput
             }
 
             $fields[] = array_filter([
-                'name' => $field['school_name'] ?? $field['official_name'],
-                'description' => $field['description'] ?? null,
-                'value' => $value,
+                'name' => $this->withoutNames($field['school_name'] ?? $field['official_name'], $names),
+                'description' => $this->withoutNames($field['description'] ?? null, $names),
+                'value' => $this->withoutNames($value, $names),
             ], fn ($part) => $part !== null);
         }
 
         $unchecked = $resourcesShown ? ($this->resourcesValue($planner['fields']) ?? []) : [];
         $resources = $resourcesShown
             ? array_values(array_map(
-                fn (array $resource): string => $resource['name'],
+                fn (array $resource): string => $this->withoutNames((string) $resource['name'], $names),
                 array_filter($planner['resources'], fn (array $resource) => ! in_array($resource['key'], $unchecked, true)),
             ))
             : [];
@@ -92,6 +100,23 @@ class BuildUnitPlannerInput
                 'differentiation' => $differentiation ? 'accommodation_input' : null,
             ],
         ];
+    }
+
+    /**
+     * The value with every student name in its texts replaced by «…»; numbers
+     * and other scalars pass as they are, lists are cleaned item by item.
+     */
+    protected function withoutNames(mixed $value, StudentNameMatcher $names): mixed
+    {
+        if (is_string($value)) {
+            return $names->redact($value);
+        }
+
+        if (is_array($value)) {
+            return array_map(fn (mixed $item): mixed => $this->withoutNames($item, $names), $value);
+        }
+
+        return $value;
     }
 
     /**

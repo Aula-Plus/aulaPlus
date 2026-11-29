@@ -4,6 +4,7 @@ use App\Actions\AI\BuildProposalContext;
 use App\Actions\AI\BuildUnitPlannerInput;
 use App\Enums\AIProposalType;
 use App\Enums\CurricularItemType;
+use App\Jobs\GenerateAIProposalJob;
 use App\Models\Accommodation;
 use App\Models\AIProposal;
 use App\Models\AnnualPlan;
@@ -23,6 +24,7 @@ use App\Models\User;
 use App\Services\SchoolYears\SchoolYearCalendar;
 use App\Support\Tenancy;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
 
 /**
@@ -608,6 +610,49 @@ it('gives the AI the filled planner fields and the checked resources, never reco
         ->and($json)->not->toContain('Código interno')
         ->and($json)->not->toContain('Parlante')
         ->and($json)->not->toContain('Lucía Secreta Gómez');
+});
+
+it('never lets a student name written in the planner reach the AI', function () {
+    Http::fake(['api.anthropic.com/*' => Http::response(['content' => [['type' => 'text', 'text' => '{}']]], 200)]);
+    [$school, , $teacher, $group, , $unit] = unitScreenSetup();
+    $student = Student::factory()->create(['school_id' => $school->id, 'full_name' => 'Ramiro Quintela']);
+    $student->groups()->attach($group, ['school_year' => now()->year]);
+    // A student of another group of the school: only the full name counts.
+    $otherGroup = Group::factory()->create(['school_id' => $school->id]);
+    $outsider = Student::factory()->create(['school_id' => $school->id, 'full_name' => 'Valentina Arocena']);
+    $outsider->groups()->attach($otherGroup, ['school_year' => now()->year]);
+
+    Sanctum::actingAs($teacher);
+    $this->postJson("/api/v1/groups/{$group->id}/resources", ['name' => 'Tablet de Ramiro', 'visibility' => 'group'])->assertCreated();
+    $this->patchJson("/api/v1/units/{$unit->id}/planner", ['values' => [
+        'teacher_notes' => 'Sentar a Ramiro adelante y a Valentina Arocena cerca de la puerta.',
+        'contents' => 'Ecuaciones de primer grado',
+    ]])->assertOk();
+
+    Tenancy::useSchool($school);
+    $input = app(BuildUnitPlannerInput::class)($unit->refresh());
+    $values = collect($input['values']['fields'])->pluck('value', 'name');
+
+    expect($values['Notas del docente'])->toBe('Sentar a … adelante y a … … cerca de la puerta.')
+        ->and($values['Contenidos'])->toBe('Ecuaciones de primer grado')
+        ->and($input['values']['resources'])->toContain('Tablet de …');
+
+    $proposal = AIProposal::factory()->create([
+        'school_id' => $school->id,
+        'group_id' => $group->id,
+        'requested_by_id' => $teacher->id,
+        'type' => AIProposalType::ClassSession,
+        'input_parameters' => ['unit_id' => $unit->id, 'subject_id' => $unit->annualPlan->subject_id, 'duration_minutes' => 45],
+    ]);
+    $context = json_encode(app(BuildProposalContext::class)($proposal), JSON_UNESCAPED_UNICODE);
+    expect($context)->not->toContain('Ramiro')
+        ->and($context)->not->toContain('Arocena')
+        ->and($context)->toContain('Sentar a … adelante');
+
+    GenerateAIProposalJob::dispatchSync($proposal);
+    Http::assertSent(fn ($request) => ! str_contains(json_encode($request->data(), JSON_UNESCAPED_UNICODE), 'Ramiro')
+        && ! str_contains(json_encode($request->data(), JSON_UNESCAPED_UNICODE), 'Arocena')
+        && str_contains(json_encode($request->data(), JSON_UNESCAPED_UNICODE), 'Sentar a … adelante'));
 });
 
 it('reads an empty planner as read and empty, and never reads a unit of another school', function () {
