@@ -3,23 +3,24 @@
 namespace App\Jobs;
 
 use App\Enums\AccommodationCategory;
+use App\Enums\AiCallOutcome;
 use App\Enums\ProposalBasis;
 use App\Enums\ProposalStatus;
 use App\Enums\ReportDocumentStatus;
 use App\Models\AccommodationProposal;
 use App\Models\ReportDocument;
 use App\Models\Subject;
+use App\Services\AI\AiCall;
+use App\Services\AI\AiClient;
 use App\Support\Reports\AiReportSwitch;
 use App\Support\Reports\ReportAnonymizer;
 use App\Support\Tenancy;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
-use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Throwable;
@@ -48,10 +49,6 @@ class InterpretReportDocument implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    protected const ENDPOINT = 'https://api.anthropic.com/v1/messages';
-
-    protected const ANTHROPIC_VERSION = '2023-06-01';
-
     public const CONNECT_TIMEOUT_SECONDS = 5;
 
     public const HTTP_TIMEOUT_SECONDS = 70;
@@ -76,9 +73,11 @@ class InterpretReportDocument implements ShouldQueue
 
     public function __construct(public ReportDocument $report) {}
 
-    public function handle(): void
+    public function handle(?AiClient $client = null): void
     {
-        Tenancy::forSchool($this->report->school, function (): void {
+        $client ??= app(AiClient::class);
+
+        Tenancy::forSchool($this->report->school, function () use ($client): void {
             $report = $this->report->fresh();
 
             if ($report === null || $report->status !== ReportDocumentStatus::Interpreting || $report->send_confirmed_at === null) {
@@ -105,33 +104,31 @@ class InterpretReportDocument implements ShouldQueue
             // Subject names are school catalogue data, not student data.
             $subjects = Subject::query()->orderBy('name')->pluck('name', 'id')->all();
 
-            try {
-                $response = Http::withHeaders([
-                    'x-api-key' => (string) config('services.anthropic.key'),
-                    'anthropic-version' => self::ANTHROPIC_VERSION,
-                    'content-type' => 'application/json',
-                ])
-                    ->connectTimeout(self::CONNECT_TIMEOUT_SECONDS)
-                    ->timeout(self::HTTP_TIMEOUT_SECONDS)
-                    ->post(self::ENDPOINT, [
-                        'model' => config('services.anthropic.model'),
-                        'max_tokens' => self::MAX_TOKENS,
-                        'system' => $this->systemPrompt(),
-                        'messages' => [['role' => 'user', 'content' => $this->userPrompt($pages, $subjects)]],
-                    ]);
-            } catch (ConnectionException) {
+            // One attempt only: a retry would send the report text again.
+            $result = $client->send(new AiCall(
+                feature: 'report_interpretation',
+                system: $this->systemPrompt(),
+                userMessage: $this->userPrompt($pages, $subjects),
+                maxTokens: self::MAX_TOKENS,
+                timeoutSeconds: self::HTTP_TIMEOUT_SECONDS,
+                attempts: 1,
+                connectTimeoutSeconds: self::CONNECT_TIMEOUT_SECONDS,
+                subject: $report,
+            ));
+
+            if ($result->outcome === AiCallOutcome::Unreachable) {
                 $this->markError($report, 'Could not reach the AI provider.');
 
                 return;
             }
 
-            if ($response->failed()) {
-                $this->markError($report, "AI provider returned HTTP {$response->status()}.");
+            if ($result->outcome === AiCallOutcome::HttpError) {
+                $this->markError($report, "AI provider returned HTTP {$result->httpStatus}.");
 
                 return;
             }
 
-            $proposals = $this->parse($response->json('content.0.text'), $pages, array_keys($subjects));
+            $proposals = $this->parse($result->text, $pages, array_keys($subjects));
 
             if ($proposals === null) {
                 $this->markError($report, 'AI response was not valid JSON matching the expected schema.');
