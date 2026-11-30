@@ -1,0 +1,162 @@
+<?php
+
+namespace App\Services\AI;
+
+use App\Enums\AiCallOutcome;
+use App\Models\AiUsageRecord;
+use App\Support\AiProvider;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Throwable;
+
+/**
+ * The one place that calls the AI provider (Anthropic's Messages API or
+ * Claude on Amazon Bedrock, by `AI_PROVIDER`). Callers keep their prompts,
+ * parsing and error messages; this class only sends and reports.
+ *
+ * Bedrock is reached with plain HTTP and a Bedrock API key (bearer token):
+ * same Messages body without `model` and with Bedrock's `anthropic_version`;
+ * the response has the same shape as Anthropic's.
+ *
+ * When the call has a subject, one AiUsageRecord is written with counts and
+ * ids only — never prompts, responses or keys (CLAUDE.md rules 2 and 11).
+ * This class never logs the request or the response.
+ */
+class AiClient
+{
+    public const ANTHROPIC_ENDPOINT = 'https://api.anthropic.com/v1/messages';
+
+    public const ANTHROPIC_VERSION = '2023-06-01';
+
+    public const BEDROCK_ANTHROPIC_VERSION = 'bedrock-2023-05-31';
+
+    public function send(AiCall $call): AiCallResult
+    {
+        $provider = AiProvider::provider();
+        $model = AiProvider::model();
+        $messages = [['role' => 'user', 'content' => $call->userMessage]];
+
+        [$request, $url, $body] = $provider === AiProvider::BEDROCK
+            ? [
+                Http::withToken((string) config('services.bedrock.api_key'))
+                    ->withHeaders(['content-type' => 'application/json', 'accept' => 'application/json']),
+                sprintf(
+                    'https://bedrock-runtime.%s.amazonaws.com/model/%s/invoke',
+                    config('services.bedrock.region'),
+                    rawurlencode((string) $model),
+                ),
+                [
+                    'anthropic_version' => self::BEDROCK_ANTHROPIC_VERSION,
+                    'max_tokens' => $call->maxTokens,
+                    'system' => $call->system,
+                    'messages' => $messages,
+                ],
+            ]
+            : [
+                Http::withHeaders([
+                    'x-api-key' => (string) config('services.anthropic.key'),
+                    'anthropic-version' => self::ANTHROPIC_VERSION,
+                    'content-type' => 'application/json',
+                ]),
+                self::ANTHROPIC_ENDPOINT,
+                [
+                    'model' => $model,
+                    'max_tokens' => $call->maxTokens,
+                    'system' => $call->system,
+                    'messages' => $messages,
+                ],
+            ];
+
+        $started = hrtime(true);
+
+        try {
+            $response = $this->configure($request, $call)->post($url, $body);
+            $result = $this->fromResponse($response, $provider, $model, $started);
+        } catch (ConnectionException) {
+            $result = new AiCallResult(AiCallOutcome::Unreachable, null, null, new AiUsage, $this->elapsedMs($started), $provider, $model);
+        }
+
+        $this->record($call, $result);
+
+        return $result;
+    }
+
+    private function configure(PendingRequest $request, AiCall $call): PendingRequest
+    {
+        if ($call->connectTimeoutSeconds !== null) {
+            $request->connectTimeout($call->connectTimeoutSeconds);
+        }
+
+        $request->timeout($call->timeoutSeconds);
+
+        if ($call->attempts > 1) {
+            $request->retry($call->attempts, $call->retryBackoffMs, throw: false);
+        }
+
+        return $request;
+    }
+
+    private function fromResponse(Response $response, string $provider, ?string $model, int $started): AiCallResult
+    {
+        $latency = $this->elapsedMs($started);
+
+        if ($response->failed()) {
+            return new AiCallResult(AiCallOutcome::HttpError, null, $response->status(), new AiUsage, $latency, $provider, $model);
+        }
+
+        $text = $response->json('content.0.text');
+
+        return new AiCallResult(
+            AiCallOutcome::Ok,
+            is_string($text) ? $text : null,
+            $response->status(),
+            AiUsage::fromResponse($response->json('usage')),
+            $latency,
+            $provider,
+            $model,
+        );
+    }
+
+    /**
+     * One usage row per call with a subject. A failure here never changes the
+     * result nor repeats the call. The insert runs in its own transaction, a
+     * savepoint when the caller already has one open, so a failed insert on
+     * PostgreSQL rolls back only itself and never aborts the caller's work.
+     */
+    private function record(AiCall $call, AiCallResult $result): void
+    {
+        if ($call->subject === null) {
+            return;
+        }
+
+        try {
+            DB::transaction(fn () => AiUsageRecord::query()->create([
+                'school_id' => $call->subject->getAttribute('school_id'),
+                'feature' => $call->feature,
+                'subject_type' => $call->subject->getMorphClass(),
+                'subject_id' => $call->subject->getKey(),
+                'provider' => $result->provider,
+                'model' => $result->model,
+                'outcome' => $result->outcome,
+                'http_status' => $result->httpStatus,
+                'input_tokens' => $result->usage->inputTokens,
+                'output_tokens' => $result->usage->outputTokens,
+                'cache_creation_input_tokens' => $result->usage->cacheCreationInputTokens,
+                'cache_read_input_tokens' => $result->usage->cacheReadInputTokens,
+                'estimated_cost_usd' => AiPricing::estimateUsd($result->provider, $result->model, $result->usage),
+                'latency_ms' => $result->latencyMs,
+            ]));
+        } catch (Throwable $e) {
+            Log::warning('ai.usage_record_failed', ['feature' => $call->feature, 'error' => $e::class]);
+        }
+    }
+
+    private function elapsedMs(int $started): int
+    {
+        return (int) round((hrtime(true) - $started) / 1_000_000);
+    }
+}
