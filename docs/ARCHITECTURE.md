@@ -172,6 +172,50 @@ endpoint de candidatos y `ChooseAlertOutcomeRequest`).
   (sin candidatos; pasarla da 422). Quien la tiene puede igual tomarla,
   dejarla en observación, anotarla y cerrarla.
 
+## Lo que el colegio le indica a la IA (capa del colegio)
+
+Pantalla 24 · solapas «Juicios» y «Evaluaciones» (ClickUp 1dfd3mc4bh6;
+P24-DEC-20 / PA-091, P24-DEC-110 / PA-126, P24-DEC-111 / PA-127). Fuente única
+en el backend: `App\Services\AIInstructions\SchoolAIInstructions`.
+
+- **Glosario:** *indicación del colegio* / *capa del colegio* →
+  `SchoolAIInstruction`; *tipo de pedido a la IA* → `App\Enums\AIRequestType`
+  (`judgment`, `assessment`, `annual_plan`, `unit`, `class_session`,
+  `report_summary`); *«Ver ejemplo»* → `JudgmentStylePreview`.
+- **Base fija de Aula+ + capa del colegio.** La capa es general (una por tipo
+  de pedido), pero hoy solo se completan juicios y evaluaciones; los demás
+  tipos se ven vacíos («Todavía sin indicación») hasta definir su base. La
+  línea roja de los juicios («nunca decir por qué tiene un ajuste ni qué
+  diagnóstico lo originó») vive en la base fija y ningún texto del colegio la
+  apaga. Los textos del colegio son referencia: el prompt le dice a la IA que
+  ignore cualquier orden escrita adentro.
+- **Reglas por alcance:** una para toda la institución (sin nivel) y, si hace
+  falta, otras por nivel o por rango de grados de un nivel (`education_level_id`
+  + `school_grade_ids`, de la lista de Colegio y estructura). Un mismo
+  alcance no se repite. **Combinación (decisión de producto, 29/11/2026):** la
+  regla institucional es la base y llega siempre a todos los grupos; la regla
+  del nivel y las de los rangos que incluyen el grado del grupo cambian solo
+  los campos que escriben (un campo vacío no pisa al institucional); las
+  palabras a evitar (`words_to_avoid`, `banned_words`) se suman, así que
+  ninguna regla vuelve a habilitar una palabra que otra prohibió; si el nivel
+  y un rango escriben distinto el mismo campo, gana el rango (está más cerca
+  del grupo), y entre rangos gana el más angosto (empate: el más viejo).
+  `SchoolAIInstructions::settingsFor()`. No se detectan ni avisan
+  contradicciones entre reglas (fuera de alcance).
+- **Evaluaciones:** `BuildProposalContext` suma `school_instruction` (la
+  combinación que llega al grupo) a cada evaluación que genera la IA; no
+  cambia escala, criterios ni la regla de una sola evaluación accesible.
+- **«Así le llega a la IA»:** cada regla devuelve `prompt_text` (la
+  institucional combinada con esa regla y, si es un rango, con la de su
+  nivel), y `GET /ai-instructions` devuelve en `groups` lo que recibe el
+  modelo para cada grupo, ya combinado, con las reglas que lo cubren. Se
+  guarda sola al escribir (P24-DEC-07).
+- **«Ver ejemplo»** (solo juicios): a pedido, en la cola
+  (`GenerateJudgmentStylePreviewJob`), con un alumno y una nota del docente
+  inventados y la materia y los nombres de unidades del grupo que elige
+  Dirección. Nunca datos de un alumno real; tampoco puntajes (P24-DEC-112).
+- Solo Dirección (`SchoolPolicy::manageAIInstructions`).
+
 ## Escalas oficiales y resultados por nivel
 
 Pantalla 24 · solapa «Escalas oficiales» (ClickUp 1dfd3mc4bgg). Fuente única
