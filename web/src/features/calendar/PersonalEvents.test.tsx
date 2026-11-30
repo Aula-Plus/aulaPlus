@@ -295,4 +295,32 @@ describe("Personal and shared events (ClickUp 1dfd3mc56kp)", () => {
     expect(text).toHaveTextContent("a las 10:30: Laura Ferrando lo borró. Ya no está en tu calendario.")
     expect(screen.queryByRole("link")).not.toBeInTheDocument()
   })
+
+  it("words the «Cambió…» notice with the new date and time, and links to that day (ClickUp 1dfd3mc56kp, 28/11)", () => {
+    const notice: AppNotification = {
+      id: "n3",
+      created_at: null,
+      data: {
+        type: "calendar_event_rescheduled",
+        calendar_event_id: 9,
+        event_type: "personal",
+        title: "Coordinar salida",
+        date: "2026-12-18",
+        time: "11:45",
+        changed_by_id: 7,
+        changed_by_name: "Laura Ferrando",
+      },
+    }
+    render(
+      <MemoryRouter>
+        <NoticeText notice={notice} />
+      </MemoryRouter>,
+    )
+    const text = screen.getByText(/Cambió «Coordinar salida»: ahora es el/)
+    expect(text).toHaveTextContent("a las 11:45.")
+    expect(screen.getByRole("link", { name: "Ver en el calendario" })).toHaveAttribute(
+      "href",
+      "/calendario?vista=lista&desde=2026-12-18&hasta=2026-12-18",
+    )
+  })
 })

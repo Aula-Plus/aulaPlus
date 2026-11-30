@@ -377,6 +377,8 @@ export interface Assessment {
   /** ISO date (`YYYY-MM-DD`). */
   administered_at: string | null
   created_at: string | null
+  /** In the group's list: whether the caller follows it («Seguir», ClickUp 1dfd3mc56kp). */
+  followed?: boolean
 }
 
 /**
@@ -1285,6 +1287,7 @@ export interface AppNotification {
     | FollowUpAssignedNotice
     | CalendarEventInvitedNotice
     | CalendarEventCancelledNotice
+    | CalendarEventRescheduledNotice
     | AlertOverdueNotice
     | AccommodationProposalReturnedNotice
     | AccommodationConfirmedNotice
@@ -1312,6 +1315,21 @@ export interface CalendarEventInvitedNotice {
   time: string | null
   invited_by_id: number | null
   invited_by_name: string | null
+}
+
+/**
+ * The date or time of a shared event I am in changed (ClickUp 1dfd3mc56kp,
+ * 28/11): «Cambió «…»: ahora es el [fecha] a las [hora]». Never the student.
+ */
+export interface CalendarEventRescheduledNotice {
+  type: "calendar_event_rescheduled"
+  calendar_event_id: number
+  event_type: "personal" | "meeting"
+  title: string
+  date: string
+  time: string | null
+  changed_by_id: number | null
+  changed_by_name: string | null
 }
 
 /**
@@ -2032,6 +2050,8 @@ export interface CalendarItem {
   place: string | null
   assessment_type: AssessmentType | null
   can_edit: boolean
+  /** Classes and assessments: whether the caller follows it («Seguir», PA-124). */
+  followed?: boolean
   /** Institutional events only: who it concerns (empty = the whole school). */
   audience?: EventAudienceTarget[]
   /** Institutional events only: whether it concerns the caller's groups. */

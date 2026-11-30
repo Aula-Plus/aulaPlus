@@ -18,6 +18,7 @@ import type { Comment, CommentCategory, GroupTracking } from "@/types"
 import { CommentsPanel } from "./CommentsPanel"
 import { GroupAccommodationsSummary } from "./GroupAccommodationsSummary"
 import { GroupResourcesCard } from "@/features/resources/GroupResourcesCard"
+import { groupUpcomingPath } from "@/features/groups/upcomingApi"
 import { GroupOpenAlerts } from "./GroupOpenAlerts"
 import { GroupOverdueFollowUps } from "./GroupOverdueFollowUps"
 import { GroupPerformanceChart } from "./GroupPerformanceChart"
@@ -84,6 +85,10 @@ export function GroupTrackingPage() {
         backLabel="Volver a grupos"
         title={`Perfil del grupo — ${group.name}`}
       >
+        {/* «Seguir» a class or an assessment (PA-124, ClickUp 1dfd3mc56kp). A
+            page of its own until the profile has its tabs (ClickUp 1dfd3mc2wwy),
+            never a block at the bottom (Eitán, 29/11/2026). */}
+        <RowLink to={groupUpcomingPath(group.id)}>Próximas clases</RowLink>
         <RowLink to={`/clases/${group.id}/evaluaciones`}>Evaluaciones</RowLink>
         {canScreen && (
           <RowLink to={`/clases/${group.id}/pruebas-de-sondeo`}>Screenings</RowLink>

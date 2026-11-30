@@ -7,6 +7,9 @@ use App\Models\CalendarEvent;
 use App\Models\User;
 use App\Notifications\CalendarEventCancelledNotification;
 use App\Notifications\CalendarEventInvitedNotification;
+use App\Notifications\CalendarEventRescheduledNotification;
+use App\Support\SchoolTime;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -143,6 +146,44 @@ class EventParticipants
 
         foreach ($invitees as $invitee) {
             $invitee->notify($notice);
+        }
+    }
+
+    /**
+     * When the event happens, school-local, as compared by notifyRescheduled:
+     * `Y-m-d` plus `H:i` (or nothing for a whole-day event).
+     */
+    public function when(CalendarEvent $event): string
+    {
+        $local = CarbonImmutable::instance($event->start_at)->setTimezone(SchoolTime::timezone());
+
+        return $local->toDateString().($event->all_day ? '' : ' '.$local->format('H:i'));
+    }
+
+    /**
+     * After an edit: if the date or time changed (`$before` = when() before
+     * it), every participant but `$changedBy` and `$skipIds` (e.g. the ones
+     * just added, who got the invitation with the new date) gets «Cambió
+     * «…»: ahora es…» (Eitán, 28/11). A change of place or detail does not
+     * notify.
+     *
+     * @param  list<int>  $skipIds
+     */
+    public function notifyRescheduled(CalendarEvent $event, string $before, ?User $changedBy, array $skipIds = []): void
+    {
+        if ($this->when($event) === $before) {
+            return;
+        }
+
+        $ids = array_values(array_diff($this->participantIds($event), [$changedBy?->id], $skipIds));
+        if ($ids === []) {
+            return;
+        }
+
+        $notice = new CalendarEventRescheduledNotification($event, $changedBy);
+        // A deactivated participant no longer reads notices.
+        foreach (User::query()->where('school_id', $event->school_id)->whereKey($ids)->whereNull('disabled_at')->get() as $user) {
+            $user->notify($notice);
         }
     }
 

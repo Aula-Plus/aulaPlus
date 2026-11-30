@@ -504,13 +504,21 @@ function CalendarBoard({ user }: { user: User | null }) {
   )
 }
 
+/** A class or an assessment the caller follows («Seguís esta», PA-124). */
+function isFollowedMark(item: CalendarItem): boolean {
+  return item.followed === true && (item.type === "class" || item.type === "assessment")
+}
+
 function ItemChip({ item, onOpen, full = false }: { item: CalendarItem; onOpen: (item: CalendarItem) => void; full?: boolean }) {
   const hour = calendarItemHour(item)
   const what = calendarItemWhat(item)
   const group = item.group ? ` · ${item.group.name}` : ""
   const topic = calendarItemTopic(item)
   const audience = audienceSuffix(item)
-  const label = `${calendarItemTypeLabel(item)} · ${what}${group}${topic ? ` · ${topic}` : ""}${hour ? ` · ${hour}` : ""}${audience ? ` · ${audience}` : ""}`
+  // «Seguís esta» (PA-124, ClickUp 1dfd3mc56kp): Psicopedagogía and Dirección
+  // see every assessment anyway, so the mark tells them what they follow.
+  const followed = isFollowedMark(item)
+  const label = `${calendarItemTypeLabel(item)} · ${what}${group}${topic ? ` · ${topic}` : ""}${hour ? ` · ${hour}` : ""}${audience ? ` · ${audience}` : ""}${followed ? " · Seguís esta" : ""}`
   const className = cn(
     "block w-full truncate rounded border px-1.5 py-0.5 text-left text-xs",
     typeTone[item.type],
@@ -533,6 +541,11 @@ function ItemChip({ item, onOpen, full = false }: { item: CalendarItem; onOpen: 
         </span>
       )}
       {full && audience && <span className="block text-[11px] opacity-80">{audience}</span>}
+      {followed && (
+        <span data-testid="followed-mark" className="ml-1 text-[11px] font-medium opacity-80">
+          · Seguís esta
+        </span>
+      )}
     </>
   )
   const link = calendarItemLink(item)
@@ -730,6 +743,11 @@ function ListTable({
                 <span className={cn("rounded-full border px-2 py-0.5 text-xs", typeTone[item.type])}>
                   {calendarItemTypeLabel(item)}
                 </span>
+                {isFollowedMark(item) && (
+                  <span data-testid="followed-mark" className="ml-2 text-xs text-muted-foreground">
+                    Seguís esta
+                  </span>
+                )}
               </TableCell>
               <TableCell className="max-w-md">
                 <span className="flex min-w-0 items-baseline">

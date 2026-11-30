@@ -70,6 +70,8 @@ describe("GroupTrackingPage", () => {
 
     const link = screen.getAllByRole("link", { name: /ver alumno/i })[0]
     expect(link).toHaveAttribute("href", "/alumnos/3/seguimiento")
+    // PA-124: the group's next classes, to open and «Seguir» them.
+    expect(screen.getByRole("link", { name: "Próximas clases" })).toHaveAttribute("href", "/clases/1/proximas")
   })
 
   it("does not show the accommodations column to a teacher", async () => {

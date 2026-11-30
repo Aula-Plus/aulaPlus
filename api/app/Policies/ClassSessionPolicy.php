@@ -36,6 +36,15 @@ class ClassSessionPolicy
             || $user->hasAnyRole(Role::schoolWideValues());
     }
 
+    /**
+     * «Seguir» (screen 21, PA-124, ClickUp 1dfd3mc56kp): adding it to one's
+     * own calendar never widens access — only who can already see it.
+     */
+    public function follow(User $user, ClassSession $classSession): bool
+    {
+        return $this->view($user, $classSession);
+    }
+
     public function create(User $user): bool
     {
         return $user->hasRole(Role::Teacher->value);
