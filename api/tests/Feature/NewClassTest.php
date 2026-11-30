@@ -207,6 +207,14 @@ it('rejects class requests outside what the teacher teaches', function () {
     $this->postJson($url, ['type' => 'class_session', 'parameters' => [
         'unit_id' => $s['unit']->id, 'unit_objective_ids' => [$otherObjective->id], 'focus' => 'x',
     ]])->assertStatus(422)->assertJsonValidationErrors('parameters.unit_objective_ids.0');
+    // An objective of another school's unit.
+    $foreignPlan = AnnualPlan::factory()->create([
+        'group_id' => Group::factory()->create(['school_id' => School::factory()->create()->id])->id,
+    ]);
+    $foreignObjective = classObjective(Unit::factory()->create(['annual_plan_id' => $foreignPlan->id]));
+    $this->postJson($url, ['type' => 'class_session', 'parameters' => [
+        'unit_id' => $s['unit']->id, 'unit_objective_ids' => [$foreignObjective->id], 'focus' => 'x',
+    ]])->assertStatus(422)->assertJsonValidationErrors('parameters.unit_objective_ids.0');
 
     Queue::assertNothingPushed();
 });
@@ -288,6 +296,31 @@ it('sends the unit, its chosen objectives, the group performance from any unit, 
             'title' => 'Escrito de junio', 'units' => [], 'average_score' => 6.0,
         ]);
     expect(json_encode($context))->not->toContain('Ana Pérez Secreta');
+});
+
+it('sends the AI only the unit objectives left ticked, next to the hand-written ones', function () {
+    Queue::fake();
+    $s = mathClassSetup();
+    Sanctum::actingAs($s['teacher']);
+    $url = "/api/v1/groups/{$s['group']->id}/assistant/generate";
+
+    $ticked = $this->postJson($url, ['type' => 'class_session', 'parameters' => [
+        'unit_id' => $s['unit']->id,
+        'unit_objective_ids' => [$s['objectives'][1]->id],
+        'focus' => 'Fracciones',
+        'objectives' => 'Que sumen fracciones de igual denominador',
+    ]])->assertStatus(202)->json('data.id');
+    $none = $this->postJson($url, ['type' => 'class_session', 'parameters' => [
+        'unit_id' => $s['unit']->id,
+        'focus' => 'Fracciones',
+        'objectives' => 'Que sumen fracciones de igual denominador',
+    ]])->assertStatus(202)->json('data.id');
+
+    Tenancy::useSchool($s['school']);
+    $tickedProposal = AIProposal::query()->findOrFail($ticked);
+    expect(app(BuildProposalContext::class)($tickedProposal)['unit']['chosen_objectives'])->toBe(['Que ordenen fracciones'])
+        ->and($tickedProposal->input_parameters['objectives'])->toBe('Que sumen fracciones de igual denominador');
+    expect(app(BuildProposalContext::class)(AIProposal::query()->findOrFail($none))['unit']['chosen_objectives'])->toBe([]);
 });
 
 it('tells the AI a free class reads no planner', function () {
