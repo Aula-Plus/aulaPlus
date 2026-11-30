@@ -76,7 +76,7 @@ describe("NewClassPage", () => {
     const request = vi.spyOn(classesApi, "requestClassProposal").mockResolvedValue(created)
     const user = userEvent.setup()
 
-    renderAt("/nueva-clase?programa=7&unidad=11&objetivo=21")
+    renderAt("/nueva-clase?programa=7&unidad=11")
 
     expect(await screen.findByText("2°EMS-A")).toBeInTheDocument()
     expect(screen.getByText("Matemática")).toBeInTheDocument()
@@ -84,7 +84,7 @@ describe("NewClassPage", () => {
     // Nothing to change: no group or subject selector.
     expect(screen.queryByLabelText("Grupo")).not.toBeInTheDocument()
     expect(screen.queryByLabelText("Materia")).not.toBeInTheDocument()
-    // Every objective of the unit comes ticked, the linked one included.
+    // Every objective of the unit comes ticked.
     expect(screen.getByRole("checkbox", { name: "Que comparen fracciones con material concreto" })).toBeChecked()
     expect(screen.getByRole("checkbox", { name: "Que ordenen fracciones" })).toBeChecked()
 

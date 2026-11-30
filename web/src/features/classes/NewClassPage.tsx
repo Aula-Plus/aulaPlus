@@ -45,7 +45,7 @@ function allObjectiveIds(unit: PlanUnit | null | undefined): number[] {
 /**
  * Screen 14 «Nueva clase» (ClickUp 86e3jujh0, P14-DEC-01).
  *
- * - From a unit of the Programa anual (`?programa=&unidad=[&objetivo=]`):
+ * - From a unit of the Programa anual (`?programa=&unidad=`):
  *   group, subject and unit come pre-filled, visible and NOT changeable.
  * - Entering directly: group and subject are mandatory (only the subjects
  *   the teacher teaches in that group, PA-104); unit and objectives are
@@ -57,8 +57,8 @@ function allObjectiveIds(unit: PlanUnit | null | undefined): number[] {
  * objectives (ClickUp 1dfd3mc6exh): the teacher unticks the ones this class
  * won't work and adds or rewrites any in «Qué querés que logren»; only the
  * ticked ones travel to the AI. A unit without objectives invites writing
- * them by hand there. A link with `?objetivo=` (one objective of screen 13)
- * gets the same preselection, which already includes that objective. Only
+ * them by hand there. A class starts from the unit (or the menu), never from
+ * one objective: there is no per-objective link. Only
  * teachers generate classes (P14-DEC-04); the server enforces it, this
  * screen only explains it.
  */

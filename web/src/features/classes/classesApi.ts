@@ -100,12 +100,15 @@ export interface ClassProposal {
   can_decide: boolean
 }
 
-/** Path of screen 14, optionally from a unit (and one of its objectives). */
-export function newClassPath(planId?: number, unitId?: number, objectiveId?: number): string {
+/**
+ * Path of screen 14, optionally from a unit. A class starts from the unit
+ * (every objective comes ticked), never from a single objective (ClickUp
+ * 1dfd3mc6exh): there is no `objetivo` parameter.
+ */
+export function newClassPath(planId?: number, unitId?: number): string {
   const params = new URLSearchParams()
   if (planId) params.set("programa", String(planId))
   if (unitId) params.set("unidad", String(unitId))
-  if (objectiveId) params.set("objetivo", String(objectiveId))
   const query = params.toString()
   return query ? `/nueva-clase?${query}` : "/nueva-clase"
 }
