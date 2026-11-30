@@ -15,7 +15,8 @@ use Illuminate\Support\Collection;
  * - Which fields each type has, and how to keep only those (`sanitize`).
  * - What reaches a group (`settingsFor`): the institution-wide rule as the
  *   base, with the fields written by its level's rule and then by the
- *   ranges that include its grade on top; words to avoid are added together.
+ *   ranges that include its grade on top; words to avoid and the «Qué
+ *   evitar» texts are added together.
  * - The text the model receives: Aula+'s fixed base (it never changes and no
  *   school text can turn its red line off) plus the school's layer, rendered
  *   exactly as it is sent. «Así le llega a la IA» shows this same text.
@@ -35,6 +36,14 @@ class SchoolAIInstructions
 
     /** Word lists that are added together across rules instead of replaced. */
     public const UNION_FIELDS = ['words_to_avoid', 'banned_words'];
+
+    /**
+     * Free texts that are added together across rules instead of replaced:
+     * «Qué evitar» (Eitán, 29/11/2026: «se suma como las palabras»), so a
+     * level or range rule never takes away what the institution asked to
+     * avoid.
+     */
+    public const TEXT_UNION_FIELDS = ['avoid'];
 
     /**
      * Fields of each configurable type: name => kind (`text`, `words`,
@@ -101,7 +110,8 @@ class SchoolAIInstructions
      * - The level rule, then each range rule that includes the group's grade
      *   (widest first, so the closest one is applied last), changes only the
      *   fields it writes; a field it leaves empty keeps what came before.
-     * - Word lists to avoid (`UNION_FIELDS`) are added together, so no rule
+     * - Word lists to avoid (`UNION_FIELDS`) and the «Qué evitar» texts
+     *   (`TEXT_UNION_FIELDS`) are added together, so no rule
      *   can re-enable a word another one forbade.
      * - When the level and a range rule write the same field differently,
      *   the range rule wins (it is closer to the group).
@@ -175,8 +185,8 @@ class SchoolAIInstructions
 
     /**
      * Combine `$rules` (in order, base first) field by field: a later rule
-     * changes only the fields it writes; word lists to avoid are added
-     * together. Null when there is no rule.
+     * changes only the fields it writes; word lists to avoid and the «Qué
+     * evitar» texts are added together. Null when there is no rule.
      *
      * @param  iterable<SchoolAIInstruction>  $rules
      * @return array<string, mixed>|null
@@ -199,6 +209,7 @@ class SchoolAIInstructions
 
                 $combined[$field] = match (true) {
                     in_array($field, self::UNION_FIELDS, true) => self::unionWords($combined[$field], $value),
+                    in_array($field, self::TEXT_UNION_FIELDS, true) => self::unionTexts($combined[$field], $value),
                     // An unchecked box is «nothing written»: it does not undo
                     // what a broader rule chose.
                     $kind === 'bool' => $combined[$field] || $value,
@@ -208,6 +219,24 @@ class SchoolAIInstructions
         }
 
         return $combined;
+    }
+
+    /**
+     * Two free texts as one, the broader rule's first, each on its own line;
+     * a text that is already there (case-insensitive) is not repeated.
+     */
+    public static function unionTexts(?string $base, ?string $added): ?string
+    {
+        if ($base === null || $added === null) {
+            return $base ?? $added;
+        }
+
+        $present = array_map(
+            fn (string $line) => mb_strtolower(trim($line)),
+            preg_split('/\n/u', $base) ?: [],
+        );
+
+        return in_array(mb_strtolower(trim($added)), $present, true) ? $base : $base."\n".$added;
     }
 
     /**

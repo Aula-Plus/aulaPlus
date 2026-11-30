@@ -193,9 +193,39 @@ it('lets a range rule win over the level rule on the same field, and the level w
     $outside = Group::factory()->create(['school_id' => $school->id, 'education_level_id' => $level->id, 'school_grade_id' => $level->grades->last()->id]);
 
     Tenancy::forSchool($school, function () use ($service, $inRange, $outside): void {
-        expect($service->settingsFor(AIRequestType::Assessment, $inRange))->toMatchArray(['goal' => 'Del rango.', 'avoid' => 'Evitar del nivel.'])
-            ->and($service->settingsFor(AIRequestType::Assessment, $outside))->toMatchArray(['goal' => 'Del nivel.', 'avoid' => 'Evitar del nivel.']);
+        expect($service->settingsFor(AIRequestType::Assessment, $inRange))->toMatchArray(['goal' => 'Del rango.'])
+            ->and($service->settingsFor(AIRequestType::Assessment, $outside))->toMatchArray(['goal' => 'Del nivel.']);
     });
+});
+
+it('adds «Qué evitar» of the institution and of the level or range, so a level rule cannot take it away', function () {
+    $school = School::factory()->create();
+    $level = primaryLevel();
+    $first = $level->grades->first()->id;
+    $service = app(SchoolAIInstructions::class);
+
+    aiRule($school, AIRequestType::Judgment, ['settings' => ['avoid' => 'Comparar con compañeros.']]);
+    aiRule($school, AIRequestType::Judgment, ['education_level_id' => $level->id, 'settings' => ['avoid' => 'Repetir la nota con palabras.']]);
+    // The same text again (other case) is not repeated.
+    aiRule($school, AIRequestType::Judgment, ['education_level_id' => $level->id, 'school_grade_ids' => [$first], 'settings' => ['avoid' => 'comparar con compañeros.']]);
+    $inRange = Group::factory()->create(['school_id' => $school->id, 'education_level_id' => $level->id, 'school_grade_id' => $first]);
+    $outside = Group::factory()->create(['school_id' => $school->id, 'education_level_id' => null]);
+
+    Tenancy::forSchool($school, function () use ($service, $inRange, $outside): void {
+        expect($service->settingsFor(AIRequestType::Judgment, $inRange)['avoid'])
+            ->toBe("Comparar con compañeros.\nRepetir la nota con palabras.")
+            ->and($service->settingsFor(AIRequestType::Judgment, $outside)['avoid'])->toBe('Comparar con compañeros.');
+    });
+
+    Sanctum::actingAs(User::factory()->forSchool($school)->director()->create());
+    $judgment = collect($this->getJson('/api/v1/ai-instructions')->assertOk()->json('data'))->firstWhere('request_type', 'judgment');
+    $groups = collect($judgment['groups'])->keyBy('id');
+
+    // «Así le llega a la IA» for a group with an institution and a level rule shows both.
+    expect($groups[$inRange->id]['prompt_text'])
+        ->toContain('Comparar con compañeros.')
+        ->toContain('Repetir la nota con palabras.')
+        ->and($groups[$outside->id]['prompt_text'])->not->toContain('Repetir la nota con palabras.');
 });
 
 it('adds the words to avoid of every rule together, so a level rule cannot re-enable a forbidden word', function () {

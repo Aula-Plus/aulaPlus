@@ -66,7 +66,7 @@ function ruleScopeLabel(
  * — ClickUp 1dfd3mc4bh6. One rule for the whole institution and, if needed,
  * others for a level or a range of its grades (P24-DEC-02). The institution
  * rule always reaches every group; a level or range rule changes only the
- * fields it writes, words to avoid add up, and a range beats its level. The
+ * fields it writes, words to avoid and «Qué evitar» add up, and a range beats its level. The
  * server combines them; this screen only shows the result. Each rule saves on
  * its own while Direction writes (P24-DEC-07) and shows «Así le llega a la
  * IA», already combined, also per group. The other kinds of request have
@@ -208,7 +208,7 @@ export function AIInstructionsTab({ type }: { type: ConfigurableType }) {
         <p className="mb-3 text-sm text-muted-foreground">
           {selected === "institution"
             ? "Es la regla de base: llega siempre a todos los grupos. Las reglas de un nivel o rango solo cambian los campos que completan."
-            : "Cambia solo los campos que completes; lo demás viene de la regla de toda la institución. Las palabras a evitar se suman a las de la institución. Si el nivel y un rango dicen distinto lo mismo, gana el rango."}
+            : "Cambia solo los campos que completes; lo demás viene de la regla de toda la institución. Las palabras a evitar y «Qué querés evitar» se suman a los de la institución. Si el nivel y un rango dicen distinto lo mismo, gana el rango."}
         </p>
 
         <RuleEditor

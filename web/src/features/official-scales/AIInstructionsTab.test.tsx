@@ -105,7 +105,7 @@ describe("Evaluación y juicios · «Juicios» and «Evaluaciones» (ClickUp 1df
     expect(await screen.findByText(/llega siempre a todos los grupos/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole("tab", { name: "De 1° de Primaria a 3° de Primaria" }))
     expect(screen.getByText(/Cambia solo los campos que completes/)).toBeInTheDocument()
-    expect(screen.getByText(/Las palabras a evitar se suman/)).toBeInTheDocument()
+    expect(screen.getByText(/Las palabras a evitar y «Qué querés evitar» se suman/)).toBeInTheDocument()
     expect(screen.getByText(/gana el rango/)).toBeInTheDocument()
     expect(screen.queryByText(/más específica/)).not.toBeInTheDocument()
   })
