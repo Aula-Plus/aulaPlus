@@ -377,6 +377,8 @@ export interface Assessment {
   /** ISO date (`YYYY-MM-DD`). */
   administered_at: string | null
   created_at: string | null
+  /** In the group's list: whether the caller follows it («Seguir», ClickUp 1dfd3mc56kp). */
+  followed?: boolean
 }
 
 /**
@@ -1285,6 +1287,7 @@ export interface AppNotification {
     | FollowUpAssignedNotice
     | CalendarEventInvitedNotice
     | CalendarEventCancelledNotice
+    | CalendarEventRescheduledNotice
     | AlertOverdueNotice
     | AccommodationProposalReturnedNotice
     | AccommodationConfirmedNotice
@@ -1312,6 +1315,21 @@ export interface CalendarEventInvitedNotice {
   time: string | null
   invited_by_id: number | null
   invited_by_name: string | null
+}
+
+/**
+ * The date or time of a shared event I am in changed (ClickUp 1dfd3mc56kp,
+ * 28/11): «Cambió «…»: ahora es el [fecha] a las [hora]». Never the student.
+ */
+export interface CalendarEventRescheduledNotice {
+  type: "calendar_event_rescheduled"
+  calendar_event_id: number
+  event_type: "personal" | "meeting"
+  title: string
+  date: string
+  time: string | null
+  changed_by_id: number | null
+  changed_by_name: string | null
 }
 
 /**
@@ -2032,6 +2050,8 @@ export interface CalendarItem {
   place: string | null
   assessment_type: AssessmentType | null
   can_edit: boolean
+  /** Classes and assessments: whether the caller follows it («Seguir», PA-124). */
+  followed?: boolean
   /** Institutional events only: who it concerns (empty = the whole school). */
   audience?: EventAudienceTarget[]
   /** Institutional events only: whether it concerns the caller's groups. */
@@ -2461,4 +2481,98 @@ export interface MaterialPublishedNotice {
   material_id: number
   subject_id: number
   school_grade_id: number | null
+}
+
+/**
+ * Screen 24 «Evaluación y juicios» (ClickUp 1dfd3mc4bh6): each kind of
+ * request Aula+ makes to the AI. Only judgments and assessments are
+ * configurable today; the others show their place empty.
+ */
+export type AIRequestType =
+  | "judgment"
+  | "assessment"
+  | "annual_plan"
+  | "unit"
+  | "class_session"
+  | "report_summary"
+
+export const aiRequestTypeLabels: Record<AIRequestType, string> = {
+  judgment: "Juicios",
+  assessment: "Evaluaciones",
+  annual_plan: "Planificación anual",
+  unit: "Unidad",
+  class_session: "Clase",
+  report_summary: "Resumen de informe",
+}
+
+/** The fields of a rule, per type (empty = not written). */
+export interface JudgmentInstructionSettings {
+  tone: "close" | "descriptive" | "formal" | null
+  person: "second" | "third" | null
+  length: "short" | "medium" | "long" | null
+  words_to_use: string | null
+  words_to_avoid: string | null
+  goal: string | null
+  avoid: string | null
+  model_example: string | null
+  show_rubric: boolean
+}
+
+export interface AssessmentInstructionSettings {
+  goal: string | null
+  avoid: string | null
+  banned_words: string | null
+}
+
+export type AIInstructionSettings = Partial<JudgmentInstructionSettings & AssessmentInstructionSettings>
+
+/** One rule: institution-wide (no level), a whole level, or a range of its grades. */
+export interface SchoolAIInstruction {
+  id: number
+  request_type: AIRequestType
+  education_level_id: number | null
+  school_grade_ids: number[]
+  settings: AIInstructionSettings
+  /** «Así le llega a la IA»: exactly what the model receives. */
+  prompt_text: string | null
+  updated_at: string | null
+}
+
+/** `GET /api/v1/ai-instructions`: one entry per request type. */
+export interface AIInstructionType {
+  request_type: AIRequestType
+  configurable: boolean
+  /** What the model receives while the school wrote nothing. */
+  default_prompt_text: string | null
+  rules: SchoolAIInstruction[]
+  /** «Así le llega a la IA» per group, already combined (empty if not configurable). */
+  groups: AIInstructionGroupPrompt[]
+}
+
+/**
+ * What the model receives for one group: the institution's rule as the base,
+ * with the fields written by its level's and grade range's rules on top.
+ */
+export interface AIInstructionGroupPrompt {
+  id: number
+  name: string
+  school_year: number | null
+  /** The rules that reach this group, from the institution to the closest. */
+  rule_ids: number[]
+  prompt_text: string | null
+}
+
+/** «Ver ejemplo» (P24-JUI-02): an invented student, never a real one. */
+export interface JudgmentStylePreview {
+  id: number
+  status: "pending" | "completed" | "error"
+  draft: string | null
+  error: boolean
+}
+
+export interface JudgmentPreviewGroupOption {
+  id: number
+  name: string
+  school_year: number | null
+  subjects: { id: number; name: string }[]
 }

@@ -76,7 +76,7 @@ describe("NewClassPage", () => {
     const request = vi.spyOn(classesApi, "requestClassProposal").mockResolvedValue(created)
     const user = userEvent.setup()
 
-    renderAt("/nueva-clase?programa=7&unidad=11&objetivo=21")
+    renderAt("/nueva-clase?programa=7&unidad=11")
 
     expect(await screen.findByText("2°EMS-A")).toBeInTheDocument()
     expect(screen.getByText("Matemática")).toBeInTheDocument()
@@ -84,8 +84,9 @@ describe("NewClassPage", () => {
     // Nothing to change: no group or subject selector.
     expect(screen.queryByLabelText("Grupo")).not.toBeInTheDocument()
     expect(screen.queryByLabelText("Materia")).not.toBeInTheDocument()
-    // The objective of the «Nueva clase» button comes ticked.
+    // Every objective of the unit comes ticked.
     expect(screen.getByRole("checkbox", { name: "Que comparen fracciones con material concreto" })).toBeChecked()
+    expect(screen.getByRole("checkbox", { name: "Que ordenen fracciones" })).toBeChecked()
 
     await user.type(screen.getByLabelText("Tema"), "Fracciones")
     await user.type(screen.getByLabelText("Qué querés que logren (opcional)"), "Que comparen fracciones con material concreto")
@@ -94,7 +95,7 @@ describe("NewClassPage", () => {
     await screen.findByText("Pantalla de propuesta")
     const [groupId, params] = request.mock.calls[0]
     expect(groupId).toBe(1)
-    expect(params).toMatchObject({ unit_id: 11, unit_objective_ids: [21], focus: "Fracciones" })
+    expect(params).toMatchObject({ unit_id: 11, unit_objective_ids: [21, 22], focus: "Fracciones" })
     expect(params).not.toHaveProperty("subject_id")
   })
 
@@ -130,6 +131,104 @@ describe("NewClassPage", () => {
     await screen.findByText("Pantalla de propuesta")
     expect(request.mock.calls[0][1]).toMatchObject({ subject_id: 2, focus: "Fracciones" })
     expect(request.mock.calls[0][1]).not.toHaveProperty("unit_id")
+  })
+
+  it("from a unit sends only the objectives left ticked, plus the hand-written ones", async () => {
+    vi.spyOn(annualPlansApi, "fetchAnnualPlan").mockResolvedValue(plan)
+    const request = vi.spyOn(classesApi, "requestClassProposal").mockResolvedValue(created)
+    const user = userEvent.setup()
+
+    renderAt("/nueva-clase?programa=7&unidad=11")
+
+    const ordering = await screen.findByRole("checkbox", { name: "Que ordenen fracciones" })
+    expect(ordering).toBeChecked()
+    await user.click(ordering)
+    expect(ordering).not.toBeChecked()
+
+    await user.type(screen.getByLabelText("Tema"), "Fracciones")
+    await user.type(screen.getByLabelText("Qué querés que logren (opcional)"), "Que sumen fracciones")
+    await user.click(screen.getByRole("button", { name: /Generar con la IA/ }))
+
+    await screen.findByText("Pantalla de propuesta")
+    expect(request.mock.calls[0][1]).toMatchObject({
+      unit_id: 11,
+      unit_objective_ids: [21],
+      objectives: "Que sumen fracciones",
+    })
+  })
+
+  it("lets the teacher untick every objective, and then sends none", async () => {
+    vi.spyOn(annualPlansApi, "fetchAnnualPlan").mockResolvedValue(plan)
+    const request = vi.spyOn(classesApi, "requestClassProposal").mockResolvedValue(created)
+    const user = userEvent.setup()
+
+    renderAt("/nueva-clase?programa=7&unidad=11")
+
+    await user.click(await screen.findByRole("button", { name: "Desmarcar todos" }))
+    for (const box of screen.getAllByRole("checkbox")) expect(box).not.toBeChecked()
+    await user.click(screen.getByRole("button", { name: "Marcar todos" }))
+    for (const box of screen.getAllByRole("checkbox")) expect(box).toBeChecked()
+    await user.click(screen.getByRole("button", { name: "Desmarcar todos" }))
+
+    await user.type(screen.getByLabelText("Tema"), "Fracciones")
+    await user.click(screen.getByRole("button", { name: /Generar con la IA/ }))
+
+    await screen.findByText("Pantalla de propuesta")
+    expect(request.mock.calls[0][1]).toMatchObject({ unit_id: 11 })
+    expect(request.mock.calls[0][1]).not.toHaveProperty("unit_objective_ids")
+  })
+
+  it("entering directly ticks all the objectives of the unit chosen", async () => {
+    vi.spyOn(annualPlansApi, "fetchAnnualPlanOptions").mockResolvedValue({
+      assignments: [{ group_id: 1, group_name: "2°EMS-A", subject_id: 2, subject_name: "Matemática" }],
+      frameworks: [],
+    })
+    vi.spyOn(annualPlansApi, "fetchAnnualPlans").mockResolvedValue([plan])
+    vi.spyOn(annualPlansApi, "fetchAnnualPlan").mockResolvedValue(plan)
+    const request = vi.spyOn(classesApi, "requestClassProposal").mockResolvedValue(created)
+    const user = userEvent.setup()
+
+    renderAt("/nueva-clase")
+
+    await user.selectOptions(await screen.findByLabelText("Grupo"), "1")
+    const unitSelect = screen.getByLabelText("Unidad (opcional)")
+    await waitFor(() => expect(unitSelect).toBeEnabled())
+    await user.selectOptions(unitSelect, "11")
+
+    expect(screen.getByRole("checkbox", { name: "Que comparen fracciones con material concreto" })).toBeChecked()
+    expect(screen.getByRole("checkbox", { name: "Que ordenen fracciones" })).toBeChecked()
+
+    await user.type(screen.getByLabelText("Tema"), "Fracciones")
+    await user.click(screen.getByRole("button", { name: /Generar con la IA/ }))
+
+    await screen.findByText("Pantalla de propuesta")
+    expect(request.mock.calls[0][1]).toMatchObject({ unit_id: 11, unit_objective_ids: [21, 22] })
+  })
+
+  it("invites writing the objectives by hand when the unit has none", async () => {
+    const empty: AnnualPlanDetail = {
+      ...plan,
+      units: [{ ...plan.units[0], objectives: [], objectives_count: 0 }],
+    }
+    vi.spyOn(annualPlansApi, "fetchAnnualPlan").mockResolvedValue(empty)
+    const request = vi.spyOn(classesApi, "requestClassProposal").mockResolvedValue(created)
+    const user = userEvent.setup()
+
+    renderAt("/nueva-clase?programa=7&unidad=11")
+
+    const hint = "La unidad no tiene objetivos cargados: escribilos acá a mano."
+    expect(await screen.findByText(hint)).toBeInTheDocument()
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument()
+    const field = screen.getByLabelText("Qué querés que logren (opcional)")
+    expect(field).toHaveAccessibleDescription(hint)
+
+    await user.type(screen.getByLabelText("Tema"), "Fracciones")
+    await user.type(field, "Que comparen fracciones")
+    await user.click(screen.getByRole("button", { name: /Generar con la IA/ }))
+
+    await screen.findByText("Pantalla de propuesta")
+    expect(request.mock.calls[0][1]).toMatchObject({ unit_id: 11, objectives: "Que comparen fracciones" })
+    expect(request.mock.calls[0][1]).not.toHaveProperty("unit_objective_ids")
   })
 
   it("tells Psicopedagogía and Dirección that classes are generated by the teacher", () => {

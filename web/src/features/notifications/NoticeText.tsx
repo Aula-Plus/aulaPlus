@@ -33,6 +33,16 @@ export function NoticeText({ notice, studentName }: { notice: AppNotification; s
           {data.cancelled_by_name ? `: ${data.cancelled_by_name} lo borró` : ""}. Ya no está en tu calendario.
         </span>
       )
+    case "calendar_event_rescheduled":
+      return (
+        <span>
+          Cambió «{data.title}»: ahora es el {formatShortDate(data.date)}
+          {data.time ? ` a las ${data.time}` : ""}.{" "}
+          <Link className="underline" to={`/calendario?vista=lista&desde=${data.date}&hasta=${data.date}`}>
+            Ver en el calendario
+          </Link>
+        </span>
+      )
     case "comment_shared":
       return (
         <span>

@@ -7,6 +7,7 @@ import { DashboardPage } from "@/pages/DashboardPage"
 import { NotFoundPage } from "@/pages/NotFoundPage"
 import { GroupsListPage } from "@/features/groups/GroupsListPage"
 import { GroupFormPage } from "@/features/groups/GroupFormPage"
+import { GroupUpcomingPage } from "@/features/groups/GroupUpcomingPage"
 import { StudentsListPage } from "@/features/students/StudentsListPage"
 import { StudentFormPage } from "@/features/students/StudentFormPage"
 import { StudentTrackingPage } from "@/features/tracking/StudentTrackingPage"
@@ -111,6 +112,14 @@ function App() {
             element={
               <ProtectedLayout>
                 <GroupTrackingPage />
+              </ProtectedLayout>
+            }
+          />
+          <Route
+            path="/clases/:id/proximas"
+            element={
+              <ProtectedLayout>
+                <GroupUpcomingPage />
               </ProtectedLayout>
             }
           />

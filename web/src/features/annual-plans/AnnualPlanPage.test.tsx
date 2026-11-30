@@ -197,7 +197,7 @@ describe("AnnualPlanPage", () => {
     expect(screen.getByText(/Resolver ecuaciones/)).toBeInTheDocument()
   })
 
-  it("opens «Nueva clase» from a unit and from one of its objectives (screen 14)", async () => {
+  it("opens «Nueva clase» from the unit only, never from one objective (screen 14)", async () => {
     renderPage()
     await userEvent.click(await screen.findByRole("tab", { name: "Unidades" }))
     await userEvent.click(screen.getAllByRole("button", { name: "Objetivos" })[0])
@@ -205,10 +205,11 @@ describe("AnnualPlanPage", () => {
       "href",
       "/nueva-clase?programa=7&unidad=11",
     )
-    expect(screen.getAllByRole("link", { name: "Nueva clase" })[0]).toHaveAttribute(
-      "href",
-      "/nueva-clase?programa=7&unidad=11&objetivo=1",
-    )
+    // ClickUp 1dfd3mc6exh: no objective has its own «Nueva clase».
+    expect(screen.queryByRole("link", { name: "Nueva clase" })).not.toBeInTheDocument()
+    for (const link of screen.getAllByRole("link")) {
+      expect(link.getAttribute("href") ?? "").not.toContain("objetivo=")
+    }
   })
 
   it("shows the derived status of each unit, never a status picker", async () => {

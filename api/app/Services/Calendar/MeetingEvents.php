@@ -75,7 +75,9 @@ class MeetingEvents
             $this->participants->addOwner($event, $owner);
             // A meeting from before this link existed: everyone cited is new.
             $previousAttendeeIds = [];
+            $before = null;
         } else {
+            $before = $this->participants->when($event);
             $event->update($attributes);
         }
 
@@ -87,7 +89,14 @@ class MeetingEvents
         }
 
         $addedIds = array_values(array_diff($currentIds, $previousAttendeeIds));
-        $this->participants->invite($event, $this->users($meeting, $addedIds), $actor);
+        $added = $this->participants->invite($event, $this->users($meeting, $addedIds), $actor);
+
+        // A new date or time reaches who was already cited, like any shared
+        // event (ClickUp 1dfd3mc56kp entrega 2); the ones just added got the
+        // invitation with the new date.
+        if ($before !== null) {
+            $this->participants->notifyRescheduled($event, $before, $actor, $added->pluck('id')->map(fn ($id) => (int) $id)->all());
+        }
 
         return $event;
     }

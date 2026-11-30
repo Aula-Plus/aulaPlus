@@ -599,7 +599,6 @@ function UnitRow({
                   </div>
                 ))}
               <ObjectivesList
-                planId={planId}
                 unit={unit}
                 canEdit={canEdit}
                 autoFocusInput={focusObjective}
@@ -614,13 +613,11 @@ function UnitRow({
 }
 
 function ObjectivesList({
-  planId,
   unit,
   canEdit,
   autoFocusInput,
   onChanged,
 }: {
-  planId: number
   unit: PlanUnit
   canEdit: boolean
   autoFocusInput: boolean
@@ -707,9 +704,6 @@ function ObjectivesList({
                   )}
                   {canEdit && (
                     <>
-                      <Button size="xs" variant="ghost" asChild>
-                        <Link to={newClassPath(planId, unit.id, objective.id)}>Nueva clase</Link>
-                      </Button>
                       <Button
                         size="xs"
                         variant="ghost"

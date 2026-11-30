@@ -7,6 +7,8 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { formatDateTime, formatShortDate } from "@/lib/utils"
 import type { ObjectiveCoverage } from "@/features/annual-plans/annualPlansApi"
+import { FollowButton } from "@/features/calendar/FollowButton"
+import { groupUpcomingPath } from "@/features/groups/upcomingApi"
 import { WhyBlock } from "./WhyBlock"
 import {
   classSectionLabels,
@@ -60,7 +62,12 @@ export function ClassPage() {
 
   return (
     <div className="grid gap-6">
-      <PageHeader backTo="/nueva-clase" backLabel="Tus clases" title={detail.title} description={meta}>
+      <PageHeader
+        backTo={detail.group ? groupUpcomingPath(detail.group.id) : "/clases"}
+        backLabel={detail.group ? "Clases y evaluaciones del grupo" : "Volver a grupos"}
+        title={detail.title}
+        description={meta}
+      >
         {detail.status === "cancelled" ? (
           <Badge>Cancelada</Badge>
         ) : detail.closing_result ? (
@@ -68,6 +75,7 @@ export function ClassPage() {
         ) : (
           <Badge tone="info">Confirmada</Badge>
         )}
+        <FollowButton target={{ kind: "class", id: detail.id }} followed={detail.followed} />
       </PageHeader>
 
       {detail.unit && (

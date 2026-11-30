@@ -21,6 +21,7 @@ use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\CurrentUserController;
 use App\Http\Controllers\BarrierAccommodationController;
 use App\Http\Controllers\CalendarController;
+use App\Http\Controllers\CalendarFollowController;
 use App\Http\Controllers\ClassSessionController;
 use App\Http\Controllers\ClassSessionObjectiveController;
 use App\Http\Controllers\ClassSessionScheduleController;
@@ -42,6 +43,7 @@ use App\Http\Controllers\GroupLevelController;
 use App\Http\Controllers\GroupProfileController;
 use App\Http\Controllers\GroupTeacherAssignmentController;
 use App\Http\Controllers\GroupTrackingController;
+use App\Http\Controllers\GroupUpcomingController;
 use App\Http\Controllers\IndicatorChartController;
 use App\Http\Controllers\IndicatorController;
 use App\Http\Controllers\IndicatorDataController;
@@ -60,6 +62,7 @@ use App\Http\Controllers\PsychopedagogyMeetingController;
 use App\Http\Controllers\ReportDocumentController;
 use App\Http\Controllers\ResourceController;
 use App\Http\Controllers\ScheduledFollowUpController;
+use App\Http\Controllers\SchoolAIInstructionController;
 use App\Http\Controllers\SchoolYearController;
 use App\Http\Controllers\ScreeningTestApplicationController;
 use App\Http\Controllers\ScreeningTestDesignController;
@@ -182,6 +185,18 @@ Route::middleware('auth:sanctum')->group(function (): void {
         Route::get('/official-scales', [OfficialScaleController::class, 'index']);
         Route::get('/numeric-grade-settings', [NumericGradeSettingsController::class, 'show']);
         Route::put('/numeric-grade-settings', [NumericGradeSettingsController::class, 'update']);
+
+        // Screen 24 · «Juicios» and «Evaluaciones» (ClickUp 1dfd3mc4bh6):
+        // direction writes the school's layer of AI instructions; «Ver
+        // ejemplo» is a paid AI call (cost control, like the other AI routes).
+        Route::get('/ai-instructions', [SchoolAIInstructionController::class, 'index']);
+        Route::post('/ai-instructions', [SchoolAIInstructionController::class, 'store']);
+        Route::put('/ai-instructions/{instruction}', [SchoolAIInstructionController::class, 'update']);
+        Route::delete('/ai-instructions/{instruction}', [SchoolAIInstructionController::class, 'destroy']);
+        Route::get('/judgment-style-previews/options', [SchoolAIInstructionController::class, 'previewOptions']);
+        Route::post('/judgment-style-previews', [SchoolAIInstructionController::class, 'storePreview'])
+            ->middleware('throttle:5,1');
+        Route::get('/judgment-style-previews/{preview}', [SchoolAIInstructionController::class, 'showPreview']);
         Route::put('/students/{student}/team-summary', [StudentTeamSummaryController::class, 'update']);
 
         // Student reports (ClickUp 86e3jujgx): upload, anonymized-text review,
@@ -206,6 +221,9 @@ Route::middleware('auth:sanctum')->group(function (): void {
         Route::get('/ai-report-setting', [AiReportSettingsController::class, 'show']);
         Route::put('/ai-report-setting', [AiReportSettingsController::class, 'update']);
         Route::get('/groups/{group}/tracking', [GroupTrackingController::class, 'show']);
+        // «Próximas clases y evaluaciones» of the group, to «Seguir» them
+        // (PA-124, ClickUp 1dfd3mc56kp entrega 2).
+        Route::get('/groups/{group}/upcoming', [GroupUpcomingController::class, 'index']);
 
         Route::get('/students/{student}/alerts', [AlertController::class, 'forStudent']);
         Route::get('/groups/{group}/alerts', [AlertController::class, 'forGroup']);
@@ -531,6 +549,18 @@ Route::middleware('auth:sanctum')->group(function (): void {
         Route::patch('/personal-events/{calendarEvent}', [PersonalEventController::class, 'update']);
         Route::delete('/personal-events/{calendarEvent}', [PersonalEventController::class, 'destroy']);
         Route::delete('/calendar-events/{calendarEvent}/participation', [PersonalEventController::class, 'leave']);
+
+        // «Seguir» a class or an assessment (PA-124, ClickUp 1dfd3mc56kp
+        // entrega 2): it joins the caller's own calendar; only what they can
+        // already see. Like every write on a group's data, not in a closed year.
+        Route::put('/class-sessions/{classSession}/follow', [CalendarFollowController::class, 'followClass'])->whereNumber('classSession')
+            ->middleware('group.writable');
+        Route::delete('/class-sessions/{classSession}/follow', [CalendarFollowController::class, 'unfollowClass'])->whereNumber('classSession')
+            ->middleware('group.writable');
+        Route::put('/assessments/{assessment}/follow', [CalendarFollowController::class, 'followAssessment'])->whereNumber('assessment')
+            ->middleware('group.writable');
+        Route::delete('/assessments/{assessment}/follow', [CalendarFollowController::class, 'unfollowAssessment'])->whereNumber('assessment')
+            ->middleware('group.writable');
 
         // Screen 10 «Espacio de psicopedagogía» (ClickUp 1dfd3mc4bge): the
         // team's agenda, the therapeutic companions and the meeting sheets.

@@ -8,8 +8,10 @@ use App\Http\Resources\AssessmentResource;
 use App\Models\Assessment;
 use App\Models\Group;
 use App\Models\Material;
+use App\Services\Calendar\Follows;
 use App\Support\UsageJourney;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
@@ -25,15 +27,20 @@ use Illuminate\Support\Facades\DB;
  */
 class AssessmentController extends Controller
 {
-    public function index(Group $group): AnonymousResourceCollection
+    public function index(Request $request, Group $group, Follows $follows): AnonymousResourceCollection
     {
         $this->authorize('view', $group);
+
+        // Whether the caller follows each one («Seguir», ClickUp 1dfd3mc56kp):
+        // whoever sees this list may follow any of its rows (AssessmentPolicy::follow).
+        $followed = array_flip($follows->assessmentIds($request->user()));
 
         // Eager-load `subject` so AssessmentResource can expose `subject_name`
         // (it is `whenLoaded('subject')`; without this the listing never carries
         // the name and the SPA can't render it).
         return AssessmentResource::collection(
             $group->assessments()->with('subject')->latest('administered_at')->get()
+                ->each(fn (Assessment $assessment) => $assessment->setAttribute('followed_by_me', isset($followed[$assessment->id])))
         );
     }
 

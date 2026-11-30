@@ -24,10 +24,14 @@ use Illuminate\Support\Collection;
  * Each person sees their own dates, never more than they already see
  * elsewhere (screen 21 red line):
  *
- * - Classes: only teachers, of the groups (and subject) they teach.
+ * - Classes: only teachers, of the groups (and subject) they teach — plus,
+ *   for any role, the ones they follow («Seguir», PA-124), re-checked against
+ *   ClassSessionPolicy::view.
  * - Assessments: a teacher, the ones they own; Psychopedagogy and Direction,
  *   all of the school (to anticipate loaded weeks, never to look at a case —
- *   P21-DEC-04: no scores, no student).
+ *   P21-DEC-04: no scores, no student) — plus the ones the caller follows,
+ *   re-checked against AssessmentPolicy::follow. Classes and assessments
+ *   carry `followed`.
  * - Tasks: the caller's own pending follow-ups with a deadline (same rows as
  *   «Mis seguimientos»).
  * - Institutional events: the ones that concern the caller's groups
@@ -51,6 +55,7 @@ class CalendarFeed
     public function __construct(
         protected EventAudience $audience,
         protected SharedEvents $sharedEvents,
+        protected Follows $follows,
     ) {}
 
     /**
@@ -97,14 +102,13 @@ class CalendarFeed
      */
     protected function classSessions(User $user, CarbonImmutable $from, CarbonImmutable $to): Collection
     {
-        if (! $user->hasRole(Role::Teacher->value)) {
-            return collect();
-        }
-
-        return ClassSession::query()
-            ->with(['group:id,name', 'subject:id,name'])
+        $followedIds = $this->follows->classSessionIds($user);
+        $window = fn () => ClassSession::query()
+            ->with(['group:id,name,school_id', 'subject:id,name'])
             ->whereDate('date', '>=', $from->toDateString())
-            ->whereDate('date', '<=', $to->toDateString())
+            ->whereDate('date', '<=', $to->toDateString());
+
+        $own = ! $user->hasRole(Role::Teacher->value) ? collect() : $window()
             // Groups the teacher leads; when the class names its subject, only
             // if the teacher is assigned that subject in the group.
             ->whereExists(function (QueryBuilder $query) use ($user): void {
@@ -116,28 +120,49 @@ class CalendarFeed
                         ->whereNull('class_sessions.subject_id')
                         ->orWhereColumn('group_teacher.subject_id', 'class_sessions.subject_id'));
             })
+            ->get();
+
+        // Followed classes the caller still may open, not already listed.
+        $followed = $followedIds === [] ? collect() : $window()
+            ->whereKey($followedIds)
+            ->whereKeyNot($own->pluck('id')->all())
             ->get()
-            ->map(fn (ClassSession $session): array => [
-                'key' => 'class-'.$session->id,
-                'type' => CalendarItemType::ClassSession->value,
-                'id' => $session->id,
-                'date' => $session->date->toDateString(),
-                'time' => $session->start_time,
-                'end_time' => $session->start_time === null
-                    ? null
-                    : CarbonImmutable::createFromFormat('H:i', $session->start_time)->addMinutes($session->duration_minutes)->format('H:i'),
-                'title' => $session->subject?->name ?? $session->title,
-                'detail' => $session->title,
-                'group' => $session->group ? ['id' => $session->group->id, 'name' => $session->group->name] : null,
-                'subject' => $session->subject ? ['id' => $session->subject->id, 'name' => $session->subject->name] : null,
-                'place' => $session->room,
-                'assessment_type' => null,
-                // Every class returned above passes ClassSessionPolicy::update
-                // (the same group_teacher + subject condition as isOwner), so
-                // no per-row policy query (N+1). Keep both rules in sync:
-                // CalendarFeedTest checks them against each other.
-                'can_edit' => true,
-            ]);
+            ->filter(fn (ClassSession $session): bool => $user->can('view', $session));
+        $followedSet = array_flip($followedIds);
+
+        return $own->map(fn (ClassSession $session): array => $this->classItem($session, true, isset($followedSet[$session->id])))
+            ->concat($followed->map(fn (ClassSession $session): array => $this->classItem($session, $user->can('update', $session), true)))
+            ->values();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function classItem(ClassSession $session, bool $canEdit, bool $followed): array
+    {
+        return [
+            'key' => 'class-'.$session->id,
+            'type' => CalendarItemType::ClassSession->value,
+            'id' => $session->id,
+            'date' => $session->date->toDateString(),
+            'time' => $session->start_time,
+            'end_time' => $session->start_time === null
+                ? null
+                : CarbonImmutable::createFromFormat('H:i', $session->start_time)->addMinutes($session->duration_minutes)->format('H:i'),
+            'title' => $session->subject?->name ?? $session->title,
+            'detail' => $session->title,
+            'group' => $session->group ? ['id' => $session->group->id, 'name' => $session->group->name] : null,
+            'subject' => $session->subject ? ['id' => $session->subject->id, 'name' => $session->subject->name] : null,
+            'place' => $session->room,
+            'assessment_type' => null,
+            // Every class of the teacher's own query passes
+            // ClassSessionPolicy::update (the same group_teacher + subject
+            // condition as isOwner), so no per-row policy query (N+1). Keep
+            // both rules in sync: CalendarFeedTest checks them against each
+            // other. Followed ones ask the policy.
+            'can_edit' => $canEdit,
+            'followed' => $followed,
+        ];
     }
 
     /**
@@ -146,13 +171,25 @@ class CalendarFeed
     protected function assessments(User $user, CarbonImmutable $from, CarbonImmutable $to): Collection
     {
         $schoolWide = $user->hasAnyRole(Role::schoolWideValues());
-
-        return Assessment::query()
-            ->with(['group:id,name', 'subject:id,name'])
+        $followedIds = $this->follows->assessmentIds($user);
+        $followedSet = array_flip($followedIds);
+        $window = fn () => Assessment::query()
+            ->with(['group:id,name,school_id', 'subject:id,name'])
             ->whereDate('administered_at', '>=', $from->toDateString())
-            ->whereDate('administered_at', '<=', $to->toDateString())
+            ->whereDate('administered_at', '<=', $to->toDateString());
+
+        $own = $window()
             ->when(! $schoolWide, fn (Builder $query) => $query->where('teacher_id', $user->id))
+            ->get();
+
+        // Followed assessments the caller still may follow, not already listed.
+        $followed = $followedIds === [] ? collect() : $window()
+            ->whereKey($followedIds)
+            ->whereKeyNot($own->pluck('id')->all())
             ->get()
+            ->filter(fn (Assessment $assessment): bool => $user->can('follow', $assessment));
+
+        return $own->concat($followed)
             ->map(fn (Assessment $assessment): array => [
                 'key' => 'assessment-'.$assessment->id,
                 'type' => CalendarItemType::Assessment->value,
@@ -167,7 +204,9 @@ class CalendarFeed
                 'place' => null,
                 'assessment_type' => $assessment->type->value,
                 'can_edit' => false,
-            ]);
+                'followed' => isset($followedSet[$assessment->id]),
+            ])
+            ->values();
     }
 
     /**

@@ -32,6 +32,7 @@ function makeClass(overrides: Partial<ClassDetail> = {}): ClassDetail {
     closing_result: null,
     closed_at: null,
     can_close: true,
+    followed: false,
     closable_now: true,
     proposal: { id: 40, rationale: "Propuse material concreto.", data_used: [], planner: { read: false, reason: "planner_not_available" } },
     ...overrides,
@@ -63,6 +64,11 @@ describe("ClassPage", () => {
 
     expect(await screen.findByText("Doblar tiras de papel.")).toBeInTheDocument()
     expect(screen.getByText("Editada por el docente")).toBeInTheDocument()
+    // Back goes where the group's classes and assessments are, never to «Nueva clase».
+    expect(screen.getByRole("link", { name: /Clases y evaluaciones del grupo/ })).toHaveAttribute(
+      "href",
+      "/clases/1/proximas",
+    )
     expect(screen.getByText("¿Se dio lo que planificaste?")).toBeInTheDocument()
 
     await user.click(screen.getByRole("button", { name: "Todo" }))

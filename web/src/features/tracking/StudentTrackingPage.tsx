@@ -20,6 +20,7 @@ import { Badge, type BadgeTone } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { EmptyState } from "@/components/ui/empty-state"
+import { groupUpcomingPath } from "@/features/groups/upcomingApi"
 import { PageHeader } from "@/components/ui/page-header"
 import { SectionCard } from "@/components/ui/section-card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -202,6 +203,17 @@ export function StudentTrackingPage() {
             Ver historial de cambios →
           </Link>
         )}
+        {/* PA-124, ClickUp 1dfd3mc56kp: the group's next classes and
+            assessments, to open them and «Seguir» them. */}
+        {student.groups.map((group) => (
+          <Link
+            key={group.id}
+            className="text-sm text-primary underline-offset-4 hover:underline"
+            to={groupUpcomingPath(group.id)}
+          >
+            Próximas clases y evaluaciones de {group.name} →
+          </Link>
+        ))}
       </PageHeader>
 
       {/* Recurrence mark (psychopedagogy/direction only — absent for a teacher).

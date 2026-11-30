@@ -28,6 +28,24 @@ class AssessmentPolicy
             || $user->hasAnyRole(Role::schoolWideValues());
     }
 
+    /**
+     * «Seguir» (screen 21, PA-124, ClickUp 1dfd3mc56kp): adding it to one's
+     * own calendar never widens access — only who can already see it: whoever
+     * may open it, or whoever sees it listed in its group's «Evaluaciones»
+     * (`GET /groups/{group}/assessments` lists every assessment of a group
+     * its viewer may see). The calendar shows the same as that list: what,
+     * when, group and subject — never results.
+     */
+    public function follow(User $user, Assessment $assessment): bool
+    {
+        if (! $this->sharesSchool($user, $assessment)) {
+            return false;
+        }
+
+        return $this->view($user, $assessment)
+            || ($assessment->group !== null && $user->can('view', $assessment->group));
+    }
+
     public function create(User $user): bool
     {
         return $user->hasRole(Role::Teacher->value);
