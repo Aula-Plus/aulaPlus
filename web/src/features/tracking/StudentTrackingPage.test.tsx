@@ -151,6 +151,11 @@ describe("StudentTrackingPage", () => {
 
     expect(await screen.findByText("Perfil del alumno — Juan Pérez")).toBeInTheDocument()
     expect(screen.getByText("Desempeño bajo sostenido.")).toBeInTheDocument()
+    // PA-124: from the student, the next classes and assessments of their group.
+    expect(screen.getByRole("link", { name: /Próximas clases y evaluaciones de 3° A/ })).toHaveAttribute(
+      "href",
+      "/clases/1/proximas",
+    )
 
     await userEvent.click(screen.getByRole("button", { name: /resolver/i }))
     expect(resolveAlert).toHaveBeenCalledWith(5)

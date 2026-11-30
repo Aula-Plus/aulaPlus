@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -26,6 +27,12 @@ return new class extends Migration
             $table->unique(['user_id', 'class_session_id']);
             $table->unique(['user_id', 'assessment_id']);
         });
+
+        // Exactly one of the two targets is set. SQLite (the test database)
+        // can't add a constraint to an existing table; PostgreSQL enforces it.
+        if (DB::getDriverName() === 'pgsql') {
+            DB::statement('ALTER TABLE calendar_follows ADD CONSTRAINT calendar_follows_one_target CHECK ((class_session_id IS NULL) <> (assessment_id IS NULL))');
+        }
     }
 
     public function down(): void

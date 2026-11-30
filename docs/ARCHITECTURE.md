@@ -367,9 +367,16 @@ pantallas; no es un calendario nuevo (P21-DEC-02) ni reemplaza el del colegio
   `follow` = `ClassSessionPolicy::view` para clases; para evaluaciones,
   `AssessmentPolicy::view` o ver el grupo (la lista «Evaluaciones» del grupo
   ya la muestra). El feed vuelve a pedir la policy por fila, así que perder
-  acceso la saca del calendario; clases y evaluaciones traen `followed`. Sin
-  listado de clases nuevo: el botón está en la clase (`/clase/{id}`) y en
-  cada evaluación de la lista del grupo. Al cambiar la fecha o la hora de un
+  acceso la saca del calendario; clases y evaluaciones traen `followed` (el
+  calendario marca «Seguís esta»). El botón está en la clase (`/clase/{id}`),
+  en cada evaluación de la lista del grupo y en «Próximas clases y
+  evaluaciones» del grupo (`GET /groups/{group}/upcoming`,
+  `GroupUpcomingController`: las próximas 2 semanas, sin canceladas; pide
+  ver el grupo y filtra cada clase por `view` y cada evaluación por
+  `follow`), a la que se llega desde el perfil del grupo y la ficha del
+  alumno (Eitán, 29/11, opción C). Es una página propia hasta que el perfil
+  del grupo tenga solapas (1dfd3mc2wwy). Volver de una clase lleva a esa
+  página, nunca a «Nueva clase». Al cambiar la fecha o la hora de un
   evento compartido (personal o reunión de la pantalla 10), cada
   participante menos quien lo cambió — y menos los recién sumados, que
   reciben la invitación — recibe `CalendarEventRescheduledNotification`

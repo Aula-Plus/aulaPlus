@@ -43,6 +43,7 @@ use App\Http\Controllers\GroupLevelController;
 use App\Http\Controllers\GroupProfileController;
 use App\Http\Controllers\GroupTeacherAssignmentController;
 use App\Http\Controllers\GroupTrackingController;
+use App\Http\Controllers\GroupUpcomingController;
 use App\Http\Controllers\IndicatorChartController;
 use App\Http\Controllers\IndicatorController;
 use App\Http\Controllers\IndicatorDataController;
@@ -207,6 +208,9 @@ Route::middleware('auth:sanctum')->group(function (): void {
         Route::get('/ai-report-setting', [AiReportSettingsController::class, 'show']);
         Route::put('/ai-report-setting', [AiReportSettingsController::class, 'update']);
         Route::get('/groups/{group}/tracking', [GroupTrackingController::class, 'show']);
+        // «Próximas clases y evaluaciones» of the group, to «Seguir» them
+        // (PA-124, ClickUp 1dfd3mc56kp entrega 2).
+        Route::get('/groups/{group}/upcoming', [GroupUpcomingController::class, 'index']);
 
         Route::get('/students/{student}/alerts', [AlertController::class, 'forStudent']);
         Route::get('/groups/{group}/alerts', [AlertController::class, 'forGroup']);

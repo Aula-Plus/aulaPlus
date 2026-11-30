@@ -147,6 +147,24 @@ describe("CalendarPage", () => {
     expect(screen.queryByTestId("class-topic")).not.toBeInTheDocument()
   })
 
+  it("marks «Seguís esta» on the classes and assessments the person follows, in the month and the list (PA-124)", async () => {
+    currentUser = { id: 9, name: "Laura Psp", email: "l@e.com", roles: ["psychopedagogue"] }
+    vi.spyOn(calendarApi, "fetchCalendar").mockResolvedValue([
+      item({ can_edit: false, followed: true }),
+      { ...assessment, followed: false },
+    ])
+    const user = userEvent.setup()
+    renderPage()
+
+    const day = await screen.findByTestId("day-2026-12-17")
+    expect(within(day).getByTestId("followed-mark")).toHaveTextContent("Seguís esta")
+    expect(within(screen.getByTestId("day-2026-12-10")).queryByTestId("followed-mark")).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Lista" }))
+    const table = await screen.findByRole("table")
+    expect(within(table).getAllByTestId("followed-mark")).toHaveLength(1)
+  })
+
   it("hides a type from the filter", async () => {
     vi.spyOn(calendarApi, "fetchCalendar").mockResolvedValue([item({}), assessment])
     const user = userEvent.setup()

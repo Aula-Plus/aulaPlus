@@ -1318,10 +1318,6 @@ export interface CalendarEventInvitedNotice {
 }
 
 /**
- * The creator deleted an event I was invited to (ClickUp 1dfd3mc56kp, 26/11):
- * it left my calendar. A snapshot of what and when; never the student.
- */
-/**
  * The date or time of a shared event I am in changed (ClickUp 1dfd3mc56kp,
  * 28/11): «Cambió «…»: ahora es el [fecha] a las [hora]». Never the student.
  */
@@ -1336,6 +1332,10 @@ export interface CalendarEventRescheduledNotice {
   changed_by_name: string | null
 }
 
+/**
+ * The creator deleted an event I was invited to (ClickUp 1dfd3mc56kp, 26/11):
+ * it left my calendar. A snapshot of what and when; never the student.
+ */
 export interface CalendarEventCancelledNotice {
   type: "calendar_event_cancelled"
   event_type: "personal" | "meeting"

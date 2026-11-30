@@ -83,6 +83,9 @@ class ClassSessionController extends Controller
             ];
         });
 
+        // «Seguir» (PA-124, ClickUp 1dfd3mc56kp): the followed ids in one query.
+        $followed = array_flip(app(Follows::class)->classSessionIds($user));
+
         $classes = ClassSession::query()
             ->with(['group:id,name', 'subject:id,name'])
             ->whereExists(function (QueryBuilder $query) use ($user): void {
@@ -107,7 +110,7 @@ class ClassSessionController extends Controller
                 'status' => $class->status->value,
                 // «Seguir» (PA-124, ClickUp 1dfd3mc56kp): whoever can open the
                 // class may add it to their own calendar.
-                'followed' => app(Follows::class)->isFollowing($request->user(), $class),
+                'followed' => isset($followed[$class->id]),
                 'closing_result' => $class->closing_result?->value,
             ]);
 
