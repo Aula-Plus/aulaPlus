@@ -49,7 +49,7 @@ final class AiProvider
         return match (self::provider()) {
             self::ANTHROPIC => filled(config('services.anthropic.key')) && self::model() !== null,
             self::BEDROCK => filled(config('services.bedrock.api_key'))
-                && filled(config('services.bedrock.region'))
+                && self::isEuRegion(config('services.bedrock.region'))
                 && self::isEuProfile(self::model()),
             default => false,
         };
@@ -64,5 +64,15 @@ final class AiProvider
     private static function isEuProfile(?string $model): bool
     {
         return $model !== null && Str::startsWith(Str::afterLast($model, '/'), 'eu.');
+    }
+
+    /**
+     * The region is part of the endpoint's host: only a plain EU region name
+     * (e.g. `eu-west-1`) is accepted, so requests never leave for a non-EU
+     * endpoint and the host can't be bent by the env value.
+     */
+    private static function isEuRegion(mixed $region): bool
+    {
+        return is_string($region) && preg_match('/^eu-[a-z]+-\d+$/', $region) === 1;
     }
 }

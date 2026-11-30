@@ -86,6 +86,12 @@ class GenerateAIProposalJob implements ShouldQueue
                 subject: $this->proposal,
             ));
 
+            if ($result->outcome === AiCallOutcome::NotConfigured) {
+                $this->markError(AiProvider::NOT_CONFIGURED, 'not_configured');
+
+                return;
+            }
+
             if ($result->outcome === AiCallOutcome::Unreachable) {
                 $this->markError('Could not reach the AI provider after retries.', 'provider_unreachable');
 

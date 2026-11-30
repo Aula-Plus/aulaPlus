@@ -38,6 +38,17 @@ class AiClient
     {
         $provider = AiProvider::provider();
         $model = AiProvider::model();
+
+        // Callers check this first; enforced here too so no call can reach
+        // a provider nobody configured (an unknown AI_PROVIDER, a non-EU
+        // Bedrock region or profile).
+        if (! AiProvider::isConfigured()) {
+            $result = new AiCallResult(AiCallOutcome::NotConfigured, null, null, new AiUsage, 0, $provider, $model);
+            $this->record($call, $result);
+
+            return $result;
+        }
+
         $messages = [['role' => 'user', 'content' => $call->userMessage]];
 
         [$request, $url, $body] = $provider === AiProvider::BEDROCK

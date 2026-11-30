@@ -49,6 +49,17 @@ it('is not configured for a non-EU bedrock profile', function (string $model, bo
     'us profile arn' => ['arn:aws:bedrock:eu-west-1:123456789012:inference-profile/us.anthropic.claude-sonnet-5-5', false],
 ]);
 
+it('is not configured for a bedrock region outside the EU', function (?string $region) {
+    bedrockConfig(['services.bedrock.region' => $region]);
+
+    expect(AiProvider::isConfigured())->toBeFalse();
+})->with([
+    'us region' => ['us-east-1'],
+    'empty' => [null],
+    'host injection' => ['evil.example/x#'],
+    'eu prefix only' => ['eu-west-1.evil.example'],
+]);
+
 it('is not configured for an unknown provider', function () {
     config(['services.ai.provider' => 'bedrok']);
 

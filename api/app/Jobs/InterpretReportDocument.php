@@ -116,6 +116,12 @@ class InterpretReportDocument implements ShouldQueue
                 subject: $report,
             ));
 
+            if ($result->outcome === AiCallOutcome::NotConfigured) {
+                $this->markError($report, 'The AI reading is switched off.');
+
+                return;
+            }
+
             if ($result->outcome === AiCallOutcome::Unreachable) {
                 $this->markError($report, 'Could not reach the AI provider.');
 

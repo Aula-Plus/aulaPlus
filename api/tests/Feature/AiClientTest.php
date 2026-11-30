@@ -119,3 +119,22 @@ it('never puts the api key in the result', function () {
     expect($result->httpStatus)->toBe(500)
         ->and(str_contains(serialize($result), 'secret-xyz'))->toBeFalse();
 });
+
+it('sends nothing when the provider is not configured', function (array $config) {
+    config(['services.anthropic.key' => 'test-key', ...$config]);
+    Http::fake();
+
+    $result = app(AiClient::class)->send(clientCall());
+
+    expect($result->outcome)->toBe(AiCallOutcome::NotConfigured)
+        ->and($result->ok())->toBeFalse();
+    Http::assertNothingSent();
+})->with([
+    'unknown provider' => [['services.ai.provider' => 'bedrok']],
+    'non-EU region' => [[
+        'services.ai.provider' => 'bedrock',
+        'services.bedrock.api_key' => 'k',
+        'services.bedrock.region' => 'us-east-1',
+        'services.bedrock.model' => 'eu.anthropic.claude-sonnet-5-5',
+    ]],
+]);
