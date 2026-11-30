@@ -4,11 +4,13 @@ use App\Enums\AIProposalStatus;
 use App\Enums\AIProposalType;
 use App\Jobs\GenerateAIProposalJob;
 use App\Models\AIProposal;
+use App\Models\AiUsageRecord;
 use App\Models\Group;
 use App\Models\School;
 use App\Models\User;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
 
 function pendingProposal(AIProposalType $type = AIProposalType::Unit, array $parameters = ['focus' => 'x']): AIProposal
 {
@@ -192,4 +194,48 @@ it('marks the proposal errored without calling the API when the provider is not 
     expect($proposal->status)->toBe(AIProposalStatus::Error)
         ->and($proposal->error_message)->toBe('The AI provider is not configured.');
     Http::assertNothingSent();
+});
+
+it('generates through bedrock when bedrock is the provider', function () use ($validUnit) {
+    config([
+        'services.ai.provider' => 'bedrock',
+        'services.bedrock.api_key' => 'bedrock-test-key',
+        'services.bedrock.region' => 'eu-west-1',
+        'services.bedrock.model' => 'eu.anthropic.claude-haiku-5-5',
+    ]);
+    Http::fake(['bedrock-runtime.eu-west-1.amazonaws.com/*' => Http::response(anthropicText(json_encode($validUnit)), 200)]);
+    $proposal = pendingProposal();
+
+    GenerateAIProposalJob::dispatchSync($proposal);
+
+    expect($proposal->refresh()->status)->toBe(AIProposalStatus::Completed);
+    Http::assertNotSent(fn ($request) => str_contains($request->url(), 'api.anthropic.com'));
+});
+
+it('leaves a usage record for the proposal', function () use ($validUnit) {
+    Http::fake(['api.anthropic.com/*' => Http::response([
+        ...anthropicText(json_encode($validUnit)),
+        'usage' => ['input_tokens' => 900, 'output_tokens' => 200],
+    ], 200)]);
+    $proposal = pendingProposal();
+
+    GenerateAIProposalJob::dispatchSync($proposal);
+
+    $records = AiUsageRecord::withoutGlobalScopes()->get();
+    expect($records)->toHaveCount(1)
+        ->and($records->first()->subject_id)->toBe($proposal->id)
+        ->and($records->first()->school_id)->toBe($proposal->school_id)
+        ->and($records->first()->feature)->toBe('proposal.unit')
+        ->and($records->first()->input_tokens)->toBe(900);
+});
+
+it('completes the proposal when the usage record cannot be written', function () use ($validUnit) {
+    Schema::drop('ai_usage_records');
+    Http::fake(['api.anthropic.com/*' => Http::response(anthropicText(json_encode($validUnit)), 200)]);
+    $proposal = pendingProposal();
+
+    GenerateAIProposalJob::dispatchSync($proposal);
+
+    expect($proposal->refresh()->status)->toBe(AIProposalStatus::Completed);
+    Http::assertSentCount(1);
 });
