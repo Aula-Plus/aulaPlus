@@ -59,8 +59,10 @@ class GenerateAIProposalJob implements ShouldQueue
 
     public function __construct(public AIProposal $proposal) {}
 
-    public function handle(BuildProposalContext $buildContext, AiClient $client): void
+    public function handle(BuildProposalContext $buildContext, ?AiClient $client = null): void
     {
+        $client ??= app(AiClient::class);
+
         Tenancy::forSchool($this->proposal->school, function () use ($buildContext, $client): void {
             // Queued before the provider was removed (or dispatched directly):
             // record the error without calling the API.
