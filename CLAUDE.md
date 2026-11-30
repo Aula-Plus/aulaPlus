@@ -170,7 +170,7 @@ skeleton is done, until explicitly asked:
     from the catalog, taking the element's text and link) and the «A mano»
     side panel. In a group of a closed year it is read-only unless direction
     enabled loading (screen 26, `group.writable`). It links to screen 14
-    («Nueva clase desde esta unidad» and per objective), and its planner and
+    («Nueva clase desde esta unidad», never per objective), and its planner and
     «A mano» show the group's resources as the plan's teacher sees them, with
     the ones unchecked for the unit (`planner_values.resources`, PA-118). The
     PTP block is not there yet (its own task). A class proposal from a unit

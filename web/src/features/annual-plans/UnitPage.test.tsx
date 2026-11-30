@@ -238,7 +238,7 @@ describe("UnitPage", () => {
     expect(resourcesApi.fetchGroupResources).not.toHaveBeenCalled()
   })
 
-  it("starts a new class from the unit and from each objective", async () => {
+  it("starts a new class from the unit only, never from one objective", async () => {
     const user = userEvent.setup()
     renderPage()
 
@@ -247,10 +247,9 @@ describe("UnitPage", () => {
       "/nueva-clase?programa=7&unidad=5",
     )
     await user.click(screen.getByRole("tab", { name: "Objetivos" }))
-    expect(screen.getByRole("link", { name: "Nueva clase" })).toHaveAttribute(
-      "href",
-      "/nueva-clase?programa=7&unidad=5&objetivo=9",
-    )
+    // ClickUp 1dfd3mc6exh: no objective has its own «Nueva clase».
+    expect(screen.getByRole("button", { name: "Elementos curriculares" })).toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "Nueva clase" })).not.toBeInTheDocument()
   })
 
   it("opens «A mano» closed by default and unfolds the detail per student there", async () => {

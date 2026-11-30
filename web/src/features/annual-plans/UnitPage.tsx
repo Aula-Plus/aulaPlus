@@ -754,10 +754,6 @@ function ObjectivesTab({
                     <Button size="sm" variant="outline" onClick={() => setPicking(objective)}>
                       Elementos curriculares
                     </Button>
-                    {/* Screen 14 (ClickUp 86e3jujh0): unit and objective come fixed. */}
-                    <Button size="sm" variant="ghost" asChild>
-                      <Link to={newClassPath(unit.plan.id, unit.id, objective.id)}>Nueva clase</Link>
-                    </Button>
                   </div>
                 )}
               </li>
