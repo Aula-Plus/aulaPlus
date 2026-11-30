@@ -2,13 +2,19 @@
 
 namespace App\Support;
 
+use Illuminate\Support\Str;
+
 /**
- * Whether the AI provider (Anthropic) is configured in this environment.
+ * Which AI provider this environment uses, and whether it is configured.
  *
- * An environment may run without AI for a while (no ANTHROPIC_API_KEY /
- * ANTHROPIC_MODEL yet). AI features check this before doing anything: the
- * request is refused with a clear 503 instead of queueing work that can only
- * fail, and a job that still runs records an error without calling the API.
+ * `AI_PROVIDER` picks Anthropic's API directly (`anthropic`, the default) or
+ * Claude on Amazon Bedrock in the EU (`bedrock`). Any other value means "no
+ * AI": a typo never falls back to a provider nobody chose.
+ *
+ * An environment may run without AI for a while (no key / model yet). AI
+ * features check this before doing anything: the request is refused with a
+ * clear 503 instead of queueing work that can only fail, and a job that still
+ * runs records an error without calling the API.
  */
 final class AiProvider
 {
@@ -18,8 +24,45 @@ final class AiProvider
     /** Message of the 503 returned when an AI feature is requested. */
     public const UNAVAILABLE = 'The AI assistant is not available right now.';
 
+    public const ANTHROPIC = 'anthropic';
+
+    public const BEDROCK = 'bedrock';
+
+    public static function provider(): string
+    {
+        return (string) config('services.ai.provider', self::ANTHROPIC);
+    }
+
+    public static function model(): ?string
+    {
+        $model = match (self::provider()) {
+            self::ANTHROPIC => config('services.anthropic.model'),
+            self::BEDROCK => config('services.bedrock.model'),
+            default => null,
+        };
+
+        return filled($model) ? (string) $model : null;
+    }
+
     public static function isConfigured(): bool
     {
-        return filled(config('services.anthropic.key')) && filled(config('services.anthropic.model'));
+        return match (self::provider()) {
+            self::ANTHROPIC => filled(config('services.anthropic.key')) && self::model() !== null,
+            self::BEDROCK => filled(config('services.bedrock.api_key'))
+                && filled(config('services.bedrock.region'))
+                && self::isEuProfile(self::model()),
+            default => false,
+        };
+    }
+
+    /**
+     * Data residency is enforced, not trusted: only an EU cross-region
+     * inference profile (its id, or the last segment of its ARN, starts with
+     * `eu.`) keeps requests inside the EU. A `us.` or `global.` profile pasted
+     * by mistake makes the provider "not configured".
+     */
+    private static function isEuProfile(?string $model): bool
+    {
+        return $model !== null && Str::startsWith(Str::afterLast($model, '/'), 'eu.');
     }
 }

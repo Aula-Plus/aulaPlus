@@ -53,6 +53,24 @@ return [
         'model' => env('ANTHROPIC_MODEL'),
     ],
 
+    // Which AI provider the AI jobs call: 'anthropic' (direct) or 'bedrock'
+    // (Claude on Amazon Bedrock, EU). Any other value disables AI.
+    'ai' => [
+        'provider' => env('AI_PROVIDER', 'anthropic'),
+        // USD per million tokens, Bedrock EU, keyed by a substring of the
+        // model id. Only applied to Bedrock calls (App\Services\AI\AiPricing).
+        'prices' => [
+            'sonnet-5-5' => ['input' => 2.20, 'output' => 11.00],
+            'haiku-5-5' => ['input' => 0.11, 'output' => 0.55],
+        ],
+    ],
+
+    'bedrock' => [
+        'api_key' => env('BEDROCK_API_KEY'),
+        'region' => env('BEDROCK_REGION', 'eu-west-1'),
+        'model' => env('BEDROCK_MODEL'),
+    ],
+
     // Global brake for the AI reading of student reports (ClickUp 86e3jujgx):
     // when false no school can use it, whatever its own switch says (e.g. the
     // provider is failing or anonymization has a bug).
