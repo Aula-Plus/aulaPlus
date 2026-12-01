@@ -1,4 +1,11 @@
-import { weekdayNameLabels, WEEKDAYS, type ObservationScope, type TherapeuticCompanion, type Weekday } from "@/types"
+import {
+  weekdayNameLabels,
+  WEEKDAYS,
+  type CompanionSpecification,
+  type ObservationScope,
+  type TherapeuticCompanion,
+  type Weekday,
+} from "@/types"
 
 /** «Martes y jueves», «Lunes, miércoles y viernes» — in week order. */
 export function formatDays(days: Weekday[]): string {
@@ -14,10 +21,23 @@ export function formatHours(hours: number): string {
   return `${String(hours).replace(".", ",")} h`
 }
 
-/** «Romina Silva (Apoyo en el aula) · 6 h semanales · Martes y jueves». */
+/** «Romina Silva · 6 h semanales · Martes y jueves». */
 export function companionSummary(companion: TherapeuticCompanion): string {
-  const role = companion.role?.trim() ? ` (${companion.role.trim()})` : ""
-  return `${companion.name}${role} · ${formatHours(companion.weekly_hours)} semanales · ${formatDays(companion.days)}`
+  return `${companion.name} · ${formatHours(companion.weekly_hours)} semanales · ${formatDays(companion.days)}`
+}
+
+/** The subject of a role row: «Todas» when it is for every subject. */
+export function specificationSubject(row: CompanionSpecification): string {
+  return row.subject?.name ?? "Todas"
+}
+
+/**
+ * «Matemática · Evaluaciones: Le lee la consigna». Without `activity` (what
+ * Dirección gets) only subject and moment.
+ */
+export function specificationText(row: CompanionSpecification): string {
+  const where = [specificationSubject(row), row.moment?.trim()].filter(Boolean).join(" · ")
+  return row.activity ? `${where}: ${row.activity}` : where
 }
 
 export const observationScopeLabels: Record<ObservationScope, string> = {

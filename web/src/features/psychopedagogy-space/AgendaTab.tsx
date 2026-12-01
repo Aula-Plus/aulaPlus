@@ -27,7 +27,7 @@ import type {
   StaffMember,
   Student,
 } from "@/types"
-import { completeMeeting, createMeeting, fetchMeetings } from "./psychopedagogySpaceApi"
+import { cancelMeeting, completeMeeting, createMeeting, fetchMeetings, updateMeeting } from "./psychopedagogySpaceApi"
 import { SheetEditorDialog } from "./SheetEditorDialog"
 import { useSheetFormOptions } from "./useSheetFormOptions"
 import { OBSERVATION_SCOPES, observationScopeLabels } from "./spaceText"
@@ -36,9 +36,12 @@ const selectClass =
   "h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
 
 /**
- * «Agenda» (P10-AGE-02/03). Psicopedagogía schedules, marks done and writes
- * the session note; Dirección only sees the week's workload by type —
- * «para gestionar tiempos del equipo, no para saber de quién se habló».
+ * «Agenda» (P10-AGE-02/03). Psicopedagogía schedules, edits, cancels, marks
+ * done and writes the session note; Dirección only sees the week's workload
+ * by type — «para gestionar tiempos del equipo, no para saber de quién se
+ * habló». Editing or cancelling a scheduled meeting notifies the people cited
+ * («Cambió…», «Se canceló…», and a notice to whoever is taken out), never
+ * naming the student (ClickUp 1dfd3mc4bge, delivery 2) — the server sends them.
  */
 export function AgendaTab({
   works,
@@ -90,6 +93,8 @@ function TeamAgenda({ onChanged }: { onChanged: () => void }) {
   const [meetings, setMeetings] = useState<PsychopedagogyMeeting[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [scheduling, setScheduling] = useState(false)
+  const [editing, setEditing] = useState<PsychopedagogyMeeting | null>(null)
+  const [cancelling, setCancelling] = useState<PsychopedagogyMeeting | null>(null)
   const [completing, setCompleting] = useState<PsychopedagogyMeeting | null>(null)
   const [sheetFor, setSheetFor] = useState<PsychopedagogyMeeting | null>(null)
   const options = useSheetFormOptions()
@@ -182,6 +187,8 @@ function TeamAgenda({ onChanged }: { onChanged: () => void }) {
                   <div className="flex flex-wrap items-center gap-2">
                     {meeting.status === "done" ? (
                       <Badge tone="success">Realizada</Badge>
+                    ) : meeting.status === "cancelled" ? (
+                      <Badge>Cancelada</Badge>
                     ) : (
                       <Badge tone="info">Programada</Badge>
                     )}
@@ -197,7 +204,17 @@ function TeamAgenda({ onChanged }: { onChanged: () => void }) {
                         Marcar realizada
                       </Button>
                     )}
-                    {meeting.kind === "meeting" && !meeting.sheet && (
+                    {meeting.status === "scheduled" && (
+                      <>
+                        <Button size="sm" variant="ghost" onClick={() => setEditing(meeting)}>
+                          Editar
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={() => setCancelling(meeting)}>
+                          Cancelar
+                        </Button>
+                      </>
+                    )}
+                    {meeting.kind === "meeting" && meeting.status !== "cancelled" && !meeting.sheet && (
                       <Button size="sm" variant="ghost" onClick={() => setSheetFor(meeting)}>
                         Completar planilla
                       </Button>
@@ -219,6 +236,27 @@ function TeamAgenda({ onChanged }: { onChanged: () => void }) {
           onClose={() => setScheduling(false)}
           onSaved={() => {
             setScheduling(false)
+            changed()
+          }}
+        />
+      )}
+      {editing && (
+        <ScheduleDialog
+          defaultDate={week}
+          meeting={editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null)
+            changed()
+          }}
+        />
+      )}
+      {cancelling && (
+        <CancelMeetingDialog
+          meeting={cancelling}
+          onClose={() => setCancelling(null)}
+          onCancelled={() => {
+            setCancelling(null)
             changed()
           }}
         />
@@ -248,24 +286,30 @@ function TeamAgenda({ onChanged }: { onChanged: () => void }) {
   )
 }
 
+/**
+ * «Agendar encuentro», or «Editar» a scheduled one (`meeting`): the same
+ * fields, prefilled. On edit the server notifies who is cited.
+ */
 function ScheduleDialog({
   defaultDate,
+  meeting,
   onClose,
   onSaved,
 }: {
   defaultDate: string
+  meeting?: PsychopedagogyMeeting
   onClose: () => void
   onSaved: () => void
 }) {
   const options = useSheetFormOptions()
-  const [kind, setKind] = useState<PsychopedagogyMeetingKind>("individual_session")
-  const [typeId, setTypeId] = useState("")
-  const [date, setDate] = useState(defaultDate)
-  const [time, setTime] = useState("10:00")
-  const [studentId, setStudentId] = useState("")
-  const [groupId, setGroupId] = useState("")
-  const [attendees, setAttendees] = useState<number[]>([])
-  const [external, setExternal] = useState("")
+  const [kind, setKind] = useState<PsychopedagogyMeetingKind>(meeting?.kind ?? "individual_session")
+  const [typeId, setTypeId] = useState(meeting?.sheet_type ? String(meeting.sheet_type.id) : "")
+  const [date, setDate] = useState(meeting?.scheduled_on ?? defaultDate)
+  const [time, setTime] = useState(meeting?.start_time ?? "10:00")
+  const [studentId, setStudentId] = useState(meeting?.student ? String(meeting.student.id) : "")
+  const [groupId, setGroupId] = useState(meeting?.group ? String(meeting.group.id) : "")
+  const [attendees, setAttendees] = useState<number[]>(meeting?.attendees.map((person) => person.id) ?? [])
+  const [external, setExternal] = useState(meeting?.external_attendees ?? "")
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -281,20 +325,26 @@ function ScheduleDialog({
       return
     }
     setSaving(true)
+    const input = {
+      kind,
+      meeting_sheet_type_id: kind === "meeting" ? Number(typeId) : null,
+      scheduled_on: date,
+      start_time: time,
+      student_id: studentId ? Number(studentId) : null,
+      group_id: kind === "meeting" && groupId ? Number(groupId) : null,
+      attendee_ids: attendees,
+      external_attendees: external.trim() || null,
+    }
     try {
-      await createMeeting({
-        kind,
-        meeting_sheet_type_id: kind === "meeting" ? Number(typeId) : null,
-        scheduled_on: date,
-        start_time: time,
-        student_id: studentId ? Number(studentId) : null,
-        group_id: kind === "meeting" && groupId ? Number(groupId) : null,
-        attendee_ids: attendees,
-        external_attendees: external.trim() || null,
-      })
+      if (meeting) await updateMeeting(meeting.id, input)
+      else await createMeeting(input)
       onSaved()
     } catch {
-      setError("No pudimos agendar el encuentro. Revisá los datos.")
+      setError(
+        meeting
+          ? "No pudimos guardar los cambios del encuentro. Revisá los datos."
+          : "No pudimos agendar el encuentro. Revisá los datos.",
+      )
       setSaving(false)
     }
   }
@@ -303,8 +353,12 @@ function ScheduleDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Agendar encuentro</DialogTitle>
-          <DialogDescription>Día, hora, tipo y con quién.</DialogDescription>
+          <DialogTitle>{meeting ? "Editar encuentro" : "Agendar encuentro"}</DialogTitle>
+          <DialogDescription>
+            {meeting
+              ? "Si cambiás el día o la hora, a quienes siguen citados les llega «Cambió…». A quien saques le llega un aviso. Ningún aviso nombra al alumno."
+              : "Día, hora, tipo y con quién."}
+          </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
           <div className="grid gap-2">
@@ -399,7 +453,60 @@ function ScheduleDialog({
             Cancelar
           </Button>
           <Button type="button" onClick={() => void save()} disabled={saving}>
-            {saving ? "Guardando…" : "Agendar"}
+            {saving ? "Guardando…" : meeting ? "Guardar cambios" : "Agendar"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/**
+ * «Cancelar» a scheduled meeting: it stays in the agenda as «Cancelada» and
+ * leaves the calendar of each person cited, who gets «Se canceló…».
+ */
+function CancelMeetingDialog({
+  meeting,
+  onClose,
+  onCancelled,
+}: {
+  meeting: PsychopedagogyMeeting
+  onClose: () => void
+  onCancelled: () => void
+}) {
+  const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  async function confirm() {
+    setSaving(true)
+    setError(null)
+    try {
+      await cancelMeeting(meeting.id)
+      onCancelled()
+    } catch {
+      setError("No pudimos cancelar el encuentro.")
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Cancelar encuentro</DialogTitle>
+          <DialogDescription>
+            {meeting.kind === "individual_session" ? "Sesión individual" : meeting.sheet_type?.name} del{" "}
+            {weekdayDayMonth(meeting.scheduled_on)} a las {meeting.start_time}. Sale del calendario de cada citado y les
+            llega «Se canceló…», sin nombrar al alumno. Queda en la agenda como cancelado.
+          </DialogDescription>
+        </DialogHeader>
+        {error && <p className="text-sm text-destructive">{error}</p>}
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose}>
+            Volver
+          </Button>
+          <Button type="button" variant="destructive" onClick={() => void confirm()} disabled={saving}>
+            {saving ? "Cancelando…" : "Cancelar encuentro"}
           </Button>
         </DialogFooter>
       </DialogContent>

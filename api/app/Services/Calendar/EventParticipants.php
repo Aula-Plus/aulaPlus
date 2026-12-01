@@ -130,16 +130,22 @@ class EventParticipants
     }
 
     /**
-     * The creator deletes the event: it leaves every calendar, and each other
+     * The event is cancelled: it leaves every calendar, and each other
      * participant gets «Se canceló…» (Eitán, 26/11). The notices are built
      * before the delete, from a snapshot of the event.
+     *
+     * Whoever cancels is not notified. A personal event is cancelled by its
+     * creator; a psychopedagogy meeting (MeetingEvents::cancel) may be
+     * cancelled by another member of the team, and then its creator is
+     * notified like anyone else in it. A deactivated participant no longer
+     * reads notices.
      */
     public function cancel(CalendarEvent $event, User $cancelledBy): void
     {
-        $inviteeIds = array_values(array_diff($this->participantIds($event), [$event->created_by_id]));
+        $inviteeIds = array_values(array_diff($this->participantIds($event), [$cancelledBy->id]));
         $invitees = $inviteeIds === []
             ? collect()
-            : User::query()->where('school_id', $event->school_id)->whereKey($inviteeIds)->get();
+            : User::query()->where('school_id', $event->school_id)->whereKey($inviteeIds)->whereNull('disabled_at')->get();
         $notice = new CalendarEventCancelledNotification($event, $cancelledBy);
 
         $event->delete();

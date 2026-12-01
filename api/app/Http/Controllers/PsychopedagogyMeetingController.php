@@ -28,8 +28,10 @@ use Illuminate\Support\Facades\DB;
  * - `overview`: the header counts and «Carga de la semana» — how many
  *   meetings of each type this week, never with whom. Psychopedagogy and
  *   direction (P10-AGE-03).
- * - `index` / `store` / `update` / `complete`: the team's agenda itself,
- *   psychopedagogy only. Completing an individual session may leave its note
+ * - `index` / `store` / `update` / `complete` / `cancel`: the team's agenda
+ *   itself, psychopedagogy only. A cancelled meeting stays listed as
+ *   «Cancelada» and is no longer edited nor completed (ClickUp 1dfd3mc4bge
+ *   delivery 2). Completing an individual session may leave its note
  *   in the student's file as an observation, «solo Psicopedagogía» by
  *   default (P10-DEC-10).
  * - `staff`: the school's active people, to pick who was there and action
@@ -37,7 +39,10 @@ use Illuminate\Support\Facades\DB;
  *
  * Scheduling or editing a meeting also puts it in the calendar of its
  * creator and of each person cited, who is notified (MeetingEvents, ClickUp
- * 1dfd3mc56kp, P21-DEC-01) — in the same transaction.
+ * 1dfd3mc56kp, P21-DEC-01) — in the same transaction. On edit, a new date or
+ * time reaches who was cited («Cambió…») and whoever is taken out gets «Te
+ * sacaron de…»; cancelling removes it from every calendar with «Se
+ * canceló…». No notice names the student.
  *
  * Teachers get 403 on every endpoint: no teacher enters the space.
  */
@@ -50,8 +55,10 @@ class PsychopedagogyMeetingController extends Controller
         $this->authorize('viewWorkload', PsychopedagogyMeeting::class);
         [$start, $end] = $this->week($request);
 
+        // A cancelled meeting took no time of the team.
         $meetings = PsychopedagogyMeeting::query()
             ->whereBetween('scheduled_on', [$start->toDateString(), $end->toDateString()])
+            ->where('status', '<>', PsychopedagogyMeetingStatus::Cancelled->value)
             ->get(['id', 'kind', 'meeting_sheet_type_id']);
 
         $byType = MeetingSheetType::query()->orderBy('position')->orderBy('id')->get(['id', 'name'])
@@ -132,6 +139,9 @@ class PsychopedagogyMeetingController extends Controller
         if ($meeting->status === PsychopedagogyMeetingStatus::Done) {
             return response()->json(['message' => 'This meeting is already done.'], 422);
         }
+        if ($meeting->status === PsychopedagogyMeetingStatus::Cancelled) {
+            return response()->json(['message' => 'Este encuentro se canceló.'], 422);
+        }
 
         $note = trim((string) $request->validated('note'));
         if ($note !== '' && (! $meeting->isIndividualSession() || $meeting->student_id === null)) {
@@ -163,6 +173,35 @@ class PsychopedagogyMeetingController extends Controller
         if ($meeting->student_id !== null) {
             Cache::forget(StudentTrackingController::cacheKey($meeting->student_id));
         }
+
+        return response()->json(['data' => $this->present($this->reload($meeting))]);
+    }
+
+    /**
+     * «Cancelar» a scheduled meeting (ClickUp 1dfd3mc4bge delivery 2, R4): it
+     * stays in the agenda as cancelled, with when and by whom, and leaves the
+     * calendar of everyone cited, who gets «Se canceló…» (MeetingEvents).
+     */
+    public function cancel(Request $request, PsychopedagogyMeeting $meeting): JsonResponse
+    {
+        $this->authorize('update', $meeting);
+
+        if ($meeting->status !== PsychopedagogyMeetingStatus::Scheduled) {
+            return response()->json([
+                'message' => $meeting->status === PsychopedagogyMeetingStatus::Cancelled
+                    ? 'Este encuentro ya se canceló.'
+                    : 'Un encuentro realizado no se cancela.',
+            ], 422);
+        }
+
+        DB::transaction(function () use ($request, $meeting): void {
+            $meeting->forceFill([
+                'status' => PsychopedagogyMeetingStatus::Cancelled,
+                'cancelled_at' => now(),
+                'cancelled_by_id' => $request->user()->id,
+            ])->save();
+            $this->meetingEvents->cancel($meeting, $request->user());
+        });
 
         return response()->json(['data' => $this->present($this->reload($meeting))]);
     }

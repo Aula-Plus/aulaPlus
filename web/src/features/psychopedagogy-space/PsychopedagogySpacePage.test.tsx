@@ -8,6 +8,7 @@ import { PsychopedagogySpacePage } from "./PsychopedagogySpacePage"
 import { SheetDetail } from "./SheetsTab"
 import * as groupsApi from "@/features/groups/groupsApi"
 import * as studentsApi from "@/features/students/studentsApi"
+import * as subjectsApi from "@/features/subjects/subjectsApi"
 import { AxiosError, AxiosHeaders } from "axios"
 
 let currentRole: Role = "psychopedagogue"
@@ -36,9 +37,38 @@ const companionForDirection: TherapeuticCompanion = {
   group: { id: 9, name: "2°EMS-A" },
   weekly_hours: 6,
   days: ["tuesday", "thursday"],
-  role: "Apoyo en el aula",
+  // What Dirección gets: subject and moment, never what the companion does.
+  specifications: [{ id: 30, subject: { id: 4, name: "Matemática" }, moment: "Evaluaciones" }],
   ended_on: null,
 }
+
+const companionForPsychopedagogy: TherapeuticCompanion = {
+  ...companionForDirection,
+  specifications: [
+    { id: 30, subject: { id: 4, name: "Matemática" }, moment: "Evaluaciones", activity: "Le lee la consigna" },
+    { id: 31, subject: null, moment: "Recreos", activity: "Acompaña la integración" },
+  ],
+}
+
+type AgendaMeeting = Awaited<ReturnType<typeof spaceApi.fetchMeetings>>[number]
+
+const scheduledMeeting = {
+  id: 11,
+  kind: "meeting",
+  sheet_type: { id: 1, name: "Reunión de profesores" },
+  scheduled_on: "2026-11-18",
+  start_time: "14:00",
+  student: { id: 5, name: "Lucía Pereyra" },
+  group: null,
+  attendees: [
+    { id: 1, name: "Laura Ferrando" },
+    { id: 7, name: "Mariana López" },
+  ],
+  external_attendees: null,
+  status: "scheduled",
+  has_note: false,
+  sheet: null,
+} as AgendaMeeting
 
 function renderPage(path = "/espacio-psicopedagogia") {
   return render(
@@ -79,7 +109,7 @@ describe("PsychopedagogySpacePage", () => {
     expect(meetings).not.toHaveBeenCalled()
   })
 
-  it("lists the companions for Dirección with role, days and hours, read-only", async () => {
+  it("lists the companions for Dirección with subject and moment, days and hours, read-only", async () => {
     currentRole = "director"
     vi.spyOn(spaceApi, "fetchCompanions").mockResolvedValue([companionForDirection])
     renderPage("/espacio-psicopedagogia?solapa=acompanantes")
@@ -87,7 +117,8 @@ describe("PsychopedagogySpacePage", () => {
     const row = (await screen.findByText("Romina Silva")).closest("tr") as HTMLElement
     expect(within(row).getByText("Martes y jueves")).toBeInTheDocument()
     expect(within(row).getByText("6 h")).toBeInTheDocument()
-    expect(within(row).getByText("Apoyo en el aula")).toBeInTheDocument()
+    expect(within(row).getByText("Matemática · Evaluaciones")).toBeInTheDocument()
+    expect(screen.getByText(/El motivo del acompañamiento es del equipo de Psicopedagogía/)).toBeInTheDocument()
     expect(screen.getByRole("columnheader", { name: "Rol del acompañante" })).toBeInTheDocument()
     expect(screen.queryByText("Motivo")).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /Asignar acompañante/ })).not.toBeInTheDocument()
@@ -96,13 +127,21 @@ describe("PsychopedagogySpacePage", () => {
 
   it("shows Psicopedagogía the current companions, the history apart, and lets it assign one", async () => {
     vi.spyOn(spaceApi, "fetchCompanions").mockResolvedValue([
-      companionForDirection,
-      { ...companionForDirection, id: 4, name: "Diego Núñez", role: "Acompañante en recreos", ended_on: "2026-10-30" },
+      companionForPsychopedagogy,
+      {
+        ...companionForDirection,
+        id: 4,
+        name: "Diego Núñez",
+        specifications: [{ id: 40, subject: null, moment: null, activity: "Acompañante en recreos" }],
+        ended_on: "2026-10-30",
+      },
     ])
     renderPage("/espacio-psicopedagogia?solapa=acompanantes")
 
     const current = (await screen.findByText("Romina Silva")).closest("tr") as HTMLElement
     expect(within(current).getByRole("button", { name: "Dejó de acompañar" })).toBeInTheDocument()
+    expect(within(current).getByText("Matemática · Evaluaciones: Le lee la consigna")).toBeInTheDocument()
+    expect(within(current).getByText("Todas · Recreos: Acompaña la integración")).toBeInTheDocument()
     const history = screen.getByTestId("companions-history")
     const ended = within(history).getByText("Diego Núñez").closest("tr") as HTMLElement
     expect(within(ended).getByText("30 oct 2026")).toBeInTheDocument()
@@ -131,6 +170,116 @@ describe("PsychopedagogySpacePage", () => {
     expect(within(screen.getByTestId("companions-history")).getByText("20 nov 2026")).toBeInTheDocument()
     expect(fetchCompanions).toHaveBeenCalledTimes(2)
     expect(spaceApi.fetchOverview).toHaveBeenCalledTimes(2)
+  })
+
+  it("assigns a companion with several role rows: «Todas» or a subject, moment and what they do", async () => {
+    vi.spyOn(spaceApi, "fetchCompanions").mockResolvedValue([])
+    vi.spyOn(studentsApi, "fetchStudents").mockResolvedValue([{ id: 5, full_name: "Lucía Pereyra" } as never])
+    vi.spyOn(subjectsApi, "fetchSubjects").mockResolvedValue([
+      { id: 4, name: "Matemática", short_code: null, color: null },
+    ])
+    const create = vi.spyOn(spaceApi, "createCompanion").mockResolvedValue(companionForPsychopedagogy)
+    renderPage("/espacio-psicopedagogia?solapa=acompanantes")
+
+    await userEvent.click(await screen.findByRole("button", { name: /Asignar acompañante/ }))
+    await userEvent.selectOptions(await screen.findByLabelText("Alumno"), "5")
+    await userEvent.type(screen.getByLabelText("Nombre del acompañante"), "Romina Silva")
+    await userEvent.type(screen.getByLabelText("Horas semanales"), "6")
+    await userEvent.click(screen.getByLabelText("Martes"))
+
+    // Without what the companion does, nothing is sent.
+    await userEvent.click(screen.getByRole("button", { name: "Guardar" }))
+    expect(screen.getByText("En cada fila del rol, indicá qué hace el acompañante.")).toBeInTheDocument()
+    expect(create).not.toHaveBeenCalled()
+
+    const [first] = screen.getAllByTestId("companion-specification")
+    await userEvent.type(within(first).getByLabelText("Momento"), "Recreos")
+    await userEvent.type(within(first).getByLabelText("Qué hace el acompañante"), "Acompaña la integración")
+    await userEvent.click(screen.getByRole("button", { name: /Agregar fila/ }))
+    const second = screen.getAllByTestId("companion-specification")[1]
+    await within(second).findByRole("option", { name: "Matemática" })
+    await userEvent.selectOptions(within(second).getByLabelText("Materia"), "4")
+    await userEvent.type(within(second).getByLabelText("Qué hace el acompañante"), "Le lee la consigna")
+    await userEvent.click(screen.getByRole("button", { name: "Guardar" }))
+
+    expect(create).toHaveBeenCalledWith({
+      student_id: 5,
+      name: "Romina Silva",
+      weekly_hours: 6,
+      days: ["tuesday"],
+      specifications: [
+        { subject_id: null, moment: "Recreos", activity: "Acompaña la integración" },
+        { subject_id: 4, moment: null, activity: "Le lee la consigna" },
+      ],
+    })
+  })
+
+  it("edits a scheduled meeting from the agenda, prefilled, and saves the change", async () => {
+    vi.spyOn(spaceApi, "fetchMeetings")
+      .mockResolvedValueOnce([scheduledMeeting])
+      .mockResolvedValue([{ ...scheduledMeeting, start_time: "15:00" }])
+    vi.spyOn(spaceApi, "fetchMeetingSheetTypes").mockResolvedValue([{ id: 1, name: "Reunión de profesores", position: 0 }])
+    vi.spyOn(spaceApi, "fetchStaff").mockResolvedValue([
+      { id: 1, name: "Laura Ferrando" } as never,
+      { id: 7, name: "Mariana López" } as never,
+    ])
+    vi.spyOn(groupsApi, "fetchGroups").mockResolvedValue([])
+    vi.spyOn(studentsApi, "fetchStudents").mockResolvedValue([{ id: 5, full_name: "Lucía Pereyra" } as never])
+    const update = vi.spyOn(spaceApi, "updateMeeting").mockResolvedValue({ ...scheduledMeeting, start_time: "15:00" })
+    renderPage()
+
+    await userEvent.click(await screen.findByRole("button", { name: "Editar" }))
+    expect(screen.getByRole("heading", { name: "Editar encuentro" })).toBeInTheDocument()
+    expect(screen.getByText(/A quien saques le llega un aviso/)).toBeInTheDocument()
+    expect(screen.getByLabelText("Día")).toHaveValue("2026-11-18")
+    expect(await screen.findByLabelText("Mariana López")).toBeChecked()
+
+    // Mariana is taken out and the time changes.
+    await userEvent.click(screen.getByLabelText("Mariana López"))
+    const time = screen.getByLabelText("Hora")
+    await userEvent.clear(time)
+    await userEvent.type(time, "15:00")
+    await userEvent.click(screen.getByRole("button", { name: "Guardar cambios" }))
+
+    expect(update).toHaveBeenCalledWith(11, {
+      kind: "meeting",
+      meeting_sheet_type_id: 1,
+      scheduled_on: "2026-11-18",
+      start_time: "15:00",
+      student_id: 5,
+      group_id: null,
+      attendee_ids: [1],
+      external_attendees: null,
+    })
+    expect(await screen.findByText("15:00")).toBeInTheDocument()
+    expect(spaceApi.fetchOverview).toHaveBeenCalledTimes(2)
+  })
+
+  it("cancels a scheduled meeting after confirming, shows it «Cancelada» and no longer offers to edit it", async () => {
+    vi.spyOn(spaceApi, "fetchMeetings")
+      .mockResolvedValueOnce([scheduledMeeting])
+      .mockResolvedValue([{ ...scheduledMeeting, status: "cancelled" }])
+    vi.spyOn(spaceApi, "fetchMeetingSheetTypes").mockResolvedValue([])
+    vi.spyOn(spaceApi, "fetchStaff").mockResolvedValue([])
+    vi.spyOn(groupsApi, "fetchGroups").mockResolvedValue([])
+    vi.spyOn(studentsApi, "fetchStudents").mockResolvedValue([])
+    const cancel = vi.spyOn(spaceApi, "cancelMeeting").mockResolvedValue({ ...scheduledMeeting, status: "cancelled" })
+    renderPage()
+
+    await userEvent.click(await screen.findByRole("button", { name: "Cancelar" }))
+    expect(screen.getByText(/les llega «Se canceló…», sin nombrar al alumno/)).toBeInTheDocument()
+    // «Volver» leaves it as it was.
+    await userEvent.click(screen.getByRole("button", { name: "Volver" }))
+    expect(cancel).not.toHaveBeenCalled()
+
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar" }))
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar encuentro" }))
+
+    expect(cancel).toHaveBeenCalledWith(11)
+    expect(await screen.findByText("Cancelada")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Editar" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Marcar realizada" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Completar planilla" })).not.toBeInTheDocument()
   })
 
   it("refreshes «N encuentros esta semana» right after scheduling", async () => {

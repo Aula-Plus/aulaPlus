@@ -9,15 +9,22 @@ use App\Models\MeetingSheetType;
 use App\Models\PsychopedagogyMeeting;
 use App\Models\School;
 use App\Models\Student;
+use App\Models\Subject;
 use App\Models\TherapeuticCompanion;
+use App\Models\TherapeuticCompanionSpecification;
 use App\Models\User;
+use App\Notifications\CalendarEventCancelledNotification;
 use App\Notifications\CalendarEventInvitedNotification;
+use App\Notifications\CalendarEventRescheduledNotification;
+use App\Notifications\CalendarEventUninvitedNotification;
 use App\Notifications\MeetingActionAssignedNotification;
 use App\Notifications\MeetingSheetFragmentNotification;
 use App\Support\SchoolTime;
 use App\Support\Tenancy;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Schema;
 use Laravel\Sanctum\Sanctum;
 
 /**
@@ -47,6 +54,17 @@ function spaceScenario(): array
     return compact('school', 'psycho', 'director', 'mariana', 'nico', 'groupA', 'groupB', 'lucia', 'nicolas', 'types');
 }
 
+/**
+ * The companion's role rows (ClickUp 1dfd3mc4bge delivery 2): subject (null =
+ * «Todas»), moment and what the companion does.
+ *
+ * @return list<array<string, mixed>>
+ */
+function companionRows(string $activity = 'Apoyo en el aula', ?int $subjectId = null, ?string $moment = null): array
+{
+    return [['subject_id' => $subjectId, 'moment' => $moment, 'activity' => $activity]];
+}
+
 it('starts every school with the three sheet types', function () {
     ['types' => $types] = spaceScenario();
 
@@ -65,7 +83,7 @@ it('keeps every teacher out of the whole space', function () {
     ])->assertForbidden();
     $this->getJson('/api/v1/psychopedagogy/companions')->assertForbidden();
     $this->postJson('/api/v1/psychopedagogy/companions', [
-        'student_id' => $lucia->id, 'name' => 'X', 'weekly_hours' => 2, 'days' => ['monday'],
+        'student_id' => $lucia->id, 'name' => 'X', 'weekly_hours' => 2, 'days' => ['monday'], 'specifications' => companionRows(),
     ])->assertForbidden();
     $this->getJson('/api/v1/psychopedagogy/sheets')->assertForbidden();
     $this->postJson('/api/v1/psychopedagogy/sheets', [
@@ -74,21 +92,39 @@ it('keeps every teacher out of the whole space', function () {
     $this->getJson('/api/v1/meeting-sheet-types')->assertForbidden();
 });
 
-it('lets psychopedagogy load a companion and direction see it with its role', function () {
-    ['psycho' => $psycho, 'director' => $director, 'lucia' => $lucia] = spaceScenario();
+it('lets psychopedagogy load a companion with its role rows and direction see it without what the companion does', function () {
+    ['school' => $school, 'psycho' => $psycho, 'director' => $director, 'lucia' => $lucia] = spaceScenario();
+    $math = Subject::factory()->create(['school_id' => $school->id, 'name' => 'Matemática']);
 
     Sanctum::actingAs($psycho);
     $id = $this->postJson('/api/v1/psychopedagogy/companions', [
         'student_id' => $lucia->id, 'name' => 'Romina Silva', 'weekly_hours' => 6,
-        'days' => ['tuesday', 'thursday'], 'role' => 'Apoyo en el aula',
-    ])->assertCreated()->assertJsonPath('data.role', 'Apoyo en el aula')->assertJsonPath('data.ended_on', null)->json('data.id');
+        'days' => ['tuesday', 'thursday'], 'specifications' => [
+            ['subject_id' => null, 'moment' => 'Recreos', 'activity' => 'Acompaña la integración con el grupo'],
+            ['subject_id' => $math->id, 'moment' => 'Evaluaciones escritas', 'activity' => 'Le lee la consigna'],
+        ],
+    ])->assertCreated()
+        ->assertJsonPath('data.specifications.0.subject', null)
+        ->assertJsonPath('data.specifications.0.moment', 'Recreos')
+        ->assertJsonPath('data.specifications.1.subject.name', 'Matemática')
+        ->assertJsonPath('data.specifications.1.activity', 'Le lee la consigna')
+        ->assertJsonPath('data.ended_on', null)->json('data.id');
     expect($lucia->fresh()->has_therapeutic_companion)->toBeTrue();
 
     $this->getJson('/api/v1/psychopedagogy/companions')->assertOk()
-        ->assertJsonPath('data.0.role', 'Apoyo en el aula');
-    $this->patchJson("/api/v1/psychopedagogy/companions/{$id}", ['weekly_hours' => 4, 'role' => 'Acompañante en recreos'])->assertOk()
+        ->assertJsonCount(2, 'data.0.specifications')
+        ->assertJsonPath('data.0.specifications.1.activity', 'Le lee la consigna');
+    // Sending the rows replaces them all; leaving them out keeps them.
+    $this->patchJson("/api/v1/psychopedagogy/companions/{$id}", ['weekly_hours' => 4, 'specifications' => [
+        ['subject_id' => $math->id, 'moment' => '  ', 'activity' => 'Le lee la consigna'],
+    ]])->assertOk()
         ->assertJsonPath('data.weekly_hours', 4)
-        ->assertJsonPath('data.role', 'Acompañante en recreos');
+        ->assertJsonCount(1, 'data.specifications')
+        ->assertJsonPath('data.specifications.0.moment', null);
+    $this->patchJson("/api/v1/psychopedagogy/companions/{$id}", ['weekly_hours' => 5])->assertOk()
+        ->assertJsonCount(1, 'data.specifications');
+    $this->patchJson("/api/v1/psychopedagogy/companions/{$id}", ['weekly_hours' => 4])->assertOk();
+    expect(TherapeuticCompanionSpecification::withoutGlobalScopes()->count())->toBe(1);
 
     Sanctum::actingAs($director);
     $row = $this->getJson('/api/v1/psychopedagogy/companions')->assertOk()->json('data.0');
@@ -97,9 +133,10 @@ it('lets psychopedagogy load a companion and direction see it with its role', fu
         ->and($row['group']['name'])->toBe('2°EMS-A')
         ->and($row['weekly_hours'])->toEqual(4)
         ->and($row['days'])->toBe(['tuesday', 'thursday'])
-        ->and($row['role'])->toBe('Acompañante en recreos')
-        // No hidden «motivo» left behind the role.
-        ->and($row)->not->toHaveKey('reason');
+        // For which subject and when, never what the companion does («el motivo»).
+        ->and($row['specifications'])->toBe([['id' => $row['specifications'][0]['id'], 'subject' => ['id' => $math->id, 'name' => 'Matemática'], 'moment' => null]])
+        ->and(json_encode($row))->not->toContain('Le lee la consigna')
+        ->and($row)->not->toHaveKey('role');
     $this->getJson('/api/v1/psychopedagogy/overview')->assertOk()->assertJsonPath('data.active_companions', 1);
     // Direction reads, never edits nor ends.
     $this->patchJson("/api/v1/psychopedagogy/companions/{$id}", ['weekly_hours' => 2])->assertForbidden();
@@ -113,7 +150,7 @@ it('ends a companion with a date and keeps it in the history only psychopedagogy
     ['school' => $school, 'psycho' => $psycho, 'director' => $director, 'mariana' => $teacher, 'lucia' => $lucia] = spaceScenario();
     Sanctum::actingAs($psycho);
     $old = $this->postJson('/api/v1/psychopedagogy/companions', [
-        'student_id' => $lucia->id, 'name' => 'Romina Silva', 'weekly_hours' => 6, 'days' => ['monday'], 'role' => 'Apoyo en el aula',
+        'student_id' => $lucia->id, 'name' => 'Romina Silva', 'weekly_hours' => 6, 'days' => ['monday'], 'specifications' => companionRows(),
     ])->assertCreated()->json('data.id');
     $today = SchoolTime::today()->toDateString();
 
@@ -127,7 +164,7 @@ it('ends a companion with a date and keeps it in the history only psychopedagogy
         ->assertUnprocessable()->assertJsonValidationErrors(['ended_on']);
 
     $new = $this->postJson('/api/v1/psychopedagogy/companions', [
-        'student_id' => $lucia->id, 'name' => 'Diego Núñez', 'weekly_hours' => 4, 'days' => ['friday'],
+        'student_id' => $lucia->id, 'name' => 'Diego Núñez', 'weekly_hours' => 4, 'days' => ['friday'], 'specifications' => companionRows(),
     ])->assertCreated()->json('data.id');
     expect($lucia->fresh()->has_therapeutic_companion)->toBeTrue();
 
@@ -161,7 +198,7 @@ it('validates the end date of a companion', function () {
     ['psycho' => $psycho, 'lucia' => $lucia] = spaceScenario();
     Sanctum::actingAs($psycho);
     $id = $this->postJson('/api/v1/psychopedagogy/companions', [
-        'student_id' => $lucia->id, 'name' => 'Romina Silva', 'weekly_hours' => 6, 'days' => ['monday'],
+        'student_id' => $lucia->id, 'name' => 'Romina Silva', 'weekly_hours' => 6, 'days' => ['monday'], 'specifications' => companionRows(),
     ])->assertCreated()->json('data.id');
 
     $this->postJson("/api/v1/psychopedagogy/companions/{$id}/end", [])
@@ -172,26 +209,29 @@ it('validates the end date of a companion', function () {
     $this->postJson("/api/v1/psychopedagogy/companions/{$id}/end", ['ended_on' => SchoolTime::today()->addDay()->toDateString()])
         ->assertUnprocessable()->assertJsonValidationErrors(['ended_on']);
     $this->postJson('/api/v1/psychopedagogy/companions', [
-        'student_id' => $lucia->id, 'name' => 'X', 'weekly_hours' => 2, 'days' => ['monday'], 'role' => str_repeat('a', 161),
-    ])->assertUnprocessable()->assertJsonValidationErrors(['role']);
-    $this->postJson('/api/v1/psychopedagogy/companions', [
-        'student_id' => $lucia->id, 'name' => 'X', 'weekly_hours' => 2, 'days' => ['monday'], 'ended_on' => '2026-01-01',
+        'student_id' => $lucia->id, 'name' => 'X', 'weekly_hours' => 2, 'days' => ['monday'], 'specifications' => companionRows(), 'ended_on' => '2026-01-01',
     ])->assertCreated()->assertJsonPath('data.ended_on', null);
     expect($lucia->fresh()->has_therapeutic_companion)->toBeTrue();
 });
 
-it('shows the current companion with its role in the file to its teacher, and to nobody else of the school', function () {
-    ['school' => $school, 'psycho' => $psycho, 'mariana' => $teacher, 'nico' => $otherTeacher, 'lucia' => $lucia] = spaceScenario();
-    Tenancy::forSchool($school, fn () => TherapeuticCompanion::create([
-        'student_id' => $lucia->id, 'name' => 'Romina Silva', 'weekly_hours' => 6, 'days' => ['tuesday'], 'role' => 'Apoyo en el aula',
-    ]));
+it('shows the current companion with its role rows in the file to its teacher and psychopedagogy, to direction without what they do, and to nobody else', function () {
+    ['school' => $school, 'psycho' => $psycho, 'director' => $director, 'mariana' => $teacher, 'nico' => $otherTeacher, 'lucia' => $lucia] = spaceScenario();
+    $math = Subject::factory()->create(['school_id' => $school->id, 'name' => 'Matemática']);
+    Tenancy::forSchool($school, function () use ($lucia, $math) {
+        $companion = TherapeuticCompanion::create([
+            'student_id' => $lucia->id, 'name' => 'Romina Silva', 'weekly_hours' => 6, 'days' => ['tuesday'],
+        ]);
+        $companion->specifications()->create(['subject_id' => $math->id, 'moment' => 'Evaluaciones', 'activity' => 'Le lee la consigna', 'position' => 0]);
+    });
 
     Sanctum::actingAs($teacher);
     $companion = $this->getJson("/api/v1/students/{$lucia->id}/tracking")->assertOk()->json('data.therapeutic_companions.0');
     expect($companion['name'])->toBe('Romina Silva')
         ->and($companion['days'])->toBe(['tuesday'])
-        ->and($companion['role'])->toBe('Apoyo en el aula')
-        ->and($companion)->not->toHaveKey('reason');
+        ->and($companion['specifications'][0])->toMatchArray([
+            'subject' => ['id' => $math->id, 'name' => 'Matemática'], 'moment' => 'Evaluaciones', 'activity' => 'Le lee la consigna',
+        ])
+        ->and($companion)->not->toHaveKey('role');
 
     // A teacher who doesn't teach Lucía can't open her file.
     Sanctum::actingAs($otherTeacher);
@@ -199,7 +239,14 @@ it('shows the current companion with its role in the file to its teacher, and to
 
     Sanctum::actingAs($psycho);
     $this->getJson("/api/v1/students/{$lucia->id}/tracking")->assertOk()
-        ->assertJsonPath('data.therapeutic_companions.0.role', 'Apoyo en el aula');
+        ->assertJsonPath('data.therapeutic_companions.0.specifications.0.activity', 'Le lee la consigna');
+
+    // Direction sees the section without «el motivo del acompañamiento».
+    Sanctum::actingAs($director);
+    $seen = $this->getJson("/api/v1/students/{$lucia->id}/tracking")->assertOk()->json('data.therapeutic_companions.0');
+    expect($seen['name'])->toBe('Romina Silva')
+        ->and($seen['specifications'][0])->toBe(['id' => $seen['specifications'][0]['id'], 'subject' => ['id' => $math->id, 'name' => 'Matemática'], 'moment' => 'Evaluaciones'])
+        ->and(json_encode($seen))->not->toContain('Le lee la consigna');
 });
 
 it('validates the companion record', function () {
@@ -207,10 +254,10 @@ it('validates the companion record', function () {
     Sanctum::actingAs($psycho);
 
     $this->postJson('/api/v1/psychopedagogy/companions', [
-        'student_id' => $lucia->id, 'name' => '', 'weekly_hours' => 0, 'days' => ['funday'],
+        'student_id' => $lucia->id, 'name' => '', 'weekly_hours' => 0, 'days' => ['funday'], 'specifications' => companionRows(),
     ])->assertUnprocessable()->assertJsonValidationErrors(['name', 'weekly_hours', 'days.0']);
     $this->postJson('/api/v1/psychopedagogy/companions', [
-        'student_id' => Student::factory()->create()->id, 'name' => 'X', 'weekly_hours' => 2, 'days' => ['monday'],
+        'student_id' => Student::factory()->create()->id, 'name' => 'X', 'weekly_hours' => 2, 'days' => ['monday'], 'specifications' => companionRows(),
     ])->assertUnprocessable()->assertJsonValidationErrors(['student_id']);
 });
 
@@ -365,7 +412,7 @@ it('isolates schools', function () {
     $other = spaceScenario();
 
     [$companion, $sheet, $meeting] = Tenancy::forSchool($school, fn () => [
-        TherapeuticCompanion::create(['student_id' => $lucia->id, 'name' => 'Romina Silva', 'weekly_hours' => 6, 'days' => ['monday'], 'role' => 'x']),
+        TherapeuticCompanion::create(['student_id' => $lucia->id, 'name' => 'Romina Silva', 'weekly_hours' => 6, 'days' => ['monday']]),
         MeetingSheet::create(['meeting_sheet_type_id' => $types[0]->id, 'held_on' => '2026-11-18', 'content' => 'x']),
         PsychopedagogyMeeting::create(['kind' => 'individual_session', 'scheduled_on' => '2026-11-16', 'start_time' => '10:00', 'student_id' => $lucia->id]),
     ]);
@@ -378,7 +425,7 @@ it('isolates schools', function () {
     $this->postJson("/api/v1/psychopedagogy/companions/{$companion->id}/end", ['ended_on' => SchoolTime::today()->toDateString()])->assertNotFound();
     $this->postJson("/api/v1/psychopedagogy/meetings/{$meeting->id}/complete")->assertNotFound();
     $this->postJson('/api/v1/psychopedagogy/companions', [
-        'student_id' => $lucia->id, 'name' => 'X', 'weekly_hours' => 2, 'days' => ['monday'],
+        'student_id' => $lucia->id, 'name' => 'X', 'weekly_hours' => 2, 'days' => ['monday'], 'specifications' => companionRows(),
     ])->assertUnprocessable();
     $this->postJson('/api/v1/psychopedagogy/sheets', [
         'meeting_sheet_type_id' => $types[0]->id, 'held_on' => '2026-11-18', 'student_ids' => [$other['lucia']->id], 'content' => 'x',
@@ -469,7 +516,7 @@ it('counts only companions of enrolled students', function () {
     Sanctum::actingAs($psycho);
     foreach ([$lucia, $nicolas] as $student) {
         $this->postJson('/api/v1/psychopedagogy/companions', [
-            'student_id' => $student->id, 'name' => 'AT', 'weekly_hours' => 4, 'days' => ['monday'],
+            'student_id' => $student->id, 'name' => 'AT', 'weekly_hours' => 4, 'days' => ['monday'], 'specifications' => companionRows(),
         ])->assertCreated();
     }
     $nicolas->delete();
@@ -482,7 +529,7 @@ it('lets the companion records decide the student flag, not the student form', f
     ['psycho' => $psycho, 'director' => $director, 'lucia' => $lucia, 'nicolas' => $nicolas] = spaceScenario();
     Sanctum::actingAs($psycho);
     $this->postJson('/api/v1/psychopedagogy/companions', [
-        'student_id' => $lucia->id, 'name' => 'Romina Silva', 'weekly_hours' => 6, 'days' => ['tuesday'],
+        'student_id' => $lucia->id, 'name' => 'Romina Silva', 'weekly_hours' => 6, 'days' => ['tuesday'], 'specifications' => companionRows(),
     ])->assertCreated();
 
     Sanctum::actingAs($director);
@@ -680,4 +727,276 @@ it('links a meeting scheduled before the calendar link existed on its next edit'
     Notification::assertSentToTimes($mariana, CalendarEventInvitedNotification::class, 1);
     Sanctum::actingAs($mariana);
     expect($this->getJson(meetingFeed())->assertOk()->json('data'))->toHaveCount(1);
+});
+
+/**
+ * «Espacio de psicopedagogía», delivery 2 (ClickUp 1dfd3mc4bge): the
+ * companion's role rows (subject, moment, what the companion does — the
+ * latter never for direction) and editing / cancelling a scheduled meeting
+ * with «Cambió…», «Se canceló…» and «Te sacaron de…», none naming the student.
+ */
+function scheduleMeeting(array $scenario, array $attendeeIds, array $overrides = []): int
+{
+    Sanctum::actingAs($scenario['psycho']);
+
+    return test()->postJson('/api/v1/psychopedagogy/meetings', [
+        'kind' => 'meeting', 'meeting_sheet_type_id' => $scenario['types'][2]->id, 'scheduled_on' => '2026-12-10',
+        'start_time' => '15:30', 'student_id' => $scenario['lucia']->id, 'attendee_ids' => $attendeeIds, ...$overrides,
+    ])->assertCreated()->json('data.id');
+}
+
+function meetingPayload(array $scenario, array $attendeeIds, array $overrides = []): array
+{
+    return [
+        'kind' => 'meeting', 'meeting_sheet_type_id' => $scenario['types'][2]->id, 'scheduled_on' => '2026-12-10',
+        'start_time' => '15:30', 'student_id' => $scenario['lucia']->id, 'attendee_ids' => $attendeeIds, ...$overrides,
+    ];
+}
+
+it('validates the companion role rows', function () {
+    ['psycho' => $psycho, 'lucia' => $lucia] = $scenario = spaceScenario();
+    $foreignSubject = Subject::factory()->create(['school_id' => spaceScenario()['school']->id]);
+    $removedSubject = Subject::factory()->create(['school_id' => $scenario['school']->id]);
+    $removedSubject->delete();
+    Sanctum::actingAs($psycho);
+    $base = ['student_id' => $lucia->id, 'name' => 'Romina Silva', 'weekly_hours' => 6, 'days' => ['monday']];
+
+    // At least one row.
+    $this->postJson('/api/v1/psychopedagogy/companions', $base)
+        ->assertUnprocessable()->assertJsonValidationErrors(['specifications']);
+    $this->postJson('/api/v1/psychopedagogy/companions', [...$base, 'specifications' => []])
+        ->assertUnprocessable()->assertJsonValidationErrors(['specifications']);
+    // What the companion does is mandatory; the moment and subject are not.
+    $this->postJson('/api/v1/psychopedagogy/companions', [...$base, 'specifications' => [['subject_id' => null, 'moment' => 'Recreos', 'activity' => '  ']]])
+        ->assertUnprocessable()->assertJsonValidationErrors(['specifications.0.activity']);
+    $this->postJson('/api/v1/psychopedagogy/companions', [...$base, 'specifications' => [['subject_id' => null, 'activity' => str_repeat('a', 501)]]])
+        ->assertUnprocessable()->assertJsonValidationErrors(['specifications.0.activity']);
+    $this->postJson('/api/v1/psychopedagogy/companions', [...$base, 'specifications' => [['subject_id' => null, 'moment' => str_repeat('a', 161), 'activity' => 'x']]])
+        ->assertUnprocessable()->assertJsonValidationErrors(['specifications.0.moment']);
+    // «Todas» is an explicit null, never a missing key.
+    $this->postJson('/api/v1/psychopedagogy/companions', [...$base, 'specifications' => [['activity' => 'x']]])
+        ->assertUnprocessable()->assertJsonValidationErrors(['specifications.0.subject_id']);
+    // A subject of another school, or a removed one.
+    foreach ([$foreignSubject, $removedSubject] as $subject) {
+        $this->postJson('/api/v1/psychopedagogy/companions', [...$base, 'specifications' => companionRows('x', $subject->id)])
+            ->assertUnprocessable()->assertJsonValidationErrors(['specifications.0.subject_id']);
+    }
+    // Unknown keys and the old free-text role are refused.
+    $this->postJson('/api/v1/psychopedagogy/companions', [...$base, 'specifications' => [['subject_id' => null, 'activity' => 'x', 'reason' => 'y']]])
+        ->assertUnprocessable()->assertJsonValidationErrors(['specifications.0']);
+    $this->postJson('/api/v1/psychopedagogy/companions', [...$base, 'specifications' => companionRows(), 'role' => 'Apoyo'])
+        ->assertUnprocessable()->assertJsonValidationErrors(['role']);
+    $this->postJson('/api/v1/psychopedagogy/companions', [...$base, 'specifications' => array_fill(0, 21, ['subject_id' => null, 'activity' => 'x'])])
+        ->assertUnprocessable()->assertJsonValidationErrors(['specifications']);
+
+    $id = $this->postJson('/api/v1/psychopedagogy/companions', [...$base, 'specifications' => companionRows()])->assertCreated()->json('data.id');
+    // On edit, the rows are optional, but never emptied.
+    $this->patchJson("/api/v1/psychopedagogy/companions/{$id}", ['specifications' => []])
+        ->assertUnprocessable()->assertJsonValidationErrors(['specifications']);
+    expect(TherapeuticCompanion::withoutGlobalScopes()->findOrFail($id)->specifications()->withoutGlobalScopes()->count())->toBe(1);
+});
+
+it('lets only psychopedagogy of the same school write the role rows', function () {
+    $scenario = spaceScenario();
+    ['school' => $school, 'psycho' => $psycho, 'director' => $director, 'mariana' => $teacher, 'lucia' => $lucia] = $scenario;
+    $other = spaceScenario();
+    $companion = Tenancy::forSchool($school, function () use ($lucia) {
+        $companion = TherapeuticCompanion::create(['student_id' => $lucia->id, 'name' => 'Romina Silva', 'weekly_hours' => 6, 'days' => ['monday']]);
+        $companion->specifications()->create(['subject_id' => null, 'activity' => 'Apoyo en el aula', 'position' => 0]);
+
+        return $companion;
+    });
+    $rows = ['specifications' => companionRows('Otra cosa')];
+
+    foreach ([$teacher, $director] as $user) {
+        Sanctum::actingAs($user);
+        $this->patchJson("/api/v1/psychopedagogy/companions/{$companion->id}", $rows)->assertForbidden();
+        $this->postJson('/api/v1/psychopedagogy/companions', [
+            'student_id' => $lucia->id, 'name' => 'X', 'weekly_hours' => 2, 'days' => ['monday'], ...$rows,
+        ])->assertForbidden();
+    }
+    Sanctum::actingAs($other['psycho']);
+    $this->patchJson("/api/v1/psychopedagogy/companions/{$companion->id}", $rows)->assertNotFound();
+
+    Sanctum::actingAs($psycho);
+    $this->getJson('/api/v1/psychopedagogy/companions')->assertOk()
+        ->assertJsonPath('data.0.specifications.0.activity', 'Apoyo en el aula');
+    // The other school's psychopedagogy never sees them in a file either.
+    Sanctum::actingAs($other['psycho']);
+    $this->getJson("/api/v1/students/{$lucia->id}/tracking")->assertNotFound();
+});
+
+it('moves the old free-text role into one row «Todas» with an empty moment', function () {
+    ['school' => $school, 'lucia' => $lucia, 'nicolas' => $nicolas] = spaceScenario();
+    $migration = require database_path('migrations/2026_12_01_000001_create_therapeutic_companion_specifications_table.php');
+    $migration->down();
+
+    $now = now();
+    $withRole = DB::table('therapeutic_companions')->insertGetId([
+        'school_id' => $school->id, 'student_id' => $lucia->id, 'name' => 'Romina Silva', 'weekly_hours' => 6,
+        'days' => json_encode(['monday']), 'role' => 'Apoyo en el aula', 'created_at' => $now, 'updated_at' => $now,
+    ]);
+    $withoutRole = DB::table('therapeutic_companions')->insertGetId([
+        'school_id' => $school->id, 'student_id' => $nicolas->id, 'name' => 'Diego Núñez', 'weekly_hours' => 4,
+        'days' => json_encode(['friday']), 'role' => null, 'created_at' => $now, 'updated_at' => $now,
+    ]);
+
+    $migration->up();
+
+    $rows = DB::table('therapeutic_companion_specifications')->get();
+    expect($rows)->toHaveCount(1)
+        ->and((array) $rows[0])->toMatchArray([
+            'school_id' => $school->id, 'therapeutic_companion_id' => $withRole,
+            'subject_id' => null, 'moment' => null, 'activity' => 'Apoyo en el aula', 'position' => 0,
+        ])
+        ->and(DB::table('therapeutic_companions')->where('id', $withoutRole)->exists())->toBeTrue()
+        ->and(Schema::hasColumn('therapeutic_companions', 'role'))->toBeFalse();
+});
+
+it('cancels a scheduled meeting: it stays as cancelled, leaves every calendar and tells the others without naming the student', function () {
+    Notification::fake();
+    $scenario = spaceScenario();
+    ['psycho' => $psycho, 'director' => $director, 'mariana' => $mariana, 'nico' => $nico] = $scenario;
+    $colleague = User::factory()->forSchool($scenario['school'])->psychopedagogue()->create(['name' => 'Galia Pérez']);
+    $id = scheduleMeeting($scenario, [$mariana->id, $colleague->id]);
+    $eventId = PsychopedagogyMeeting::withoutGlobalScopes()->findOrFail($id)->calendar_event_id;
+
+    // Nobody but psychopedagogy cancels.
+    foreach ([$mariana, $nico, $director] as $user) {
+        Sanctum::actingAs($user);
+        $this->postJson("/api/v1/psychopedagogy/meetings/{$id}/cancel")->assertForbidden();
+    }
+    // Another school's psychopedagogy does not even find it.
+    Sanctum::actingAs(spaceScenario()['psycho']);
+    $this->postJson("/api/v1/psychopedagogy/meetings/{$id}/cancel")->assertNotFound();
+
+    // A colleague of the team cancels it: the creator is told too.
+    Sanctum::actingAs($colleague);
+    $this->postJson("/api/v1/psychopedagogy/meetings/{$id}/cancel")->assertOk()
+        ->assertJsonPath('data.status', 'cancelled');
+
+    $meeting = PsychopedagogyMeeting::withoutGlobalScopes()->findOrFail($id);
+    expect($meeting->cancelled_by_id)->toBe($colleague->id)
+        ->and($meeting->cancelled_at)->not->toBeNull()
+        ->and($meeting->calendar_event_id)->toBeNull()
+        ->and(CalendarEvent::withoutGlobalScopes()->find($eventId))->toBeNull();
+    foreach ([$psycho, $mariana] as $participant) {
+        Notification::assertSentToTimes($participant, CalendarEventCancelledNotification::class, 1);
+        Notification::assertSentTo($participant, CalendarEventCancelledNotification::class, function ($notification, $channels, $notifiable) use ($colleague) {
+            $data = $notification->toArray($notifiable);
+
+            return $data['event_type'] === 'meeting' && $data['title'] === 'Reunión con equipo tratante'
+                && $data['date'] === '2026-12-10' && $data['time'] === '15:30'
+                && $data['cancelled_by_id'] === $colleague->id
+                && ! str_contains(json_encode($data, JSON_UNESCAPED_UNICODE), 'Lucía')
+                && ! str_contains(json_encode($data, JSON_UNESCAPED_UNICODE), 'Pereyra');
+        });
+    }
+    Notification::assertNotSentTo([$colleague, $director, $nico], CalendarEventCancelledNotification::class);
+
+    // Gone from the calendars; still in the agenda, as cancelled.
+    Sanctum::actingAs($mariana);
+    expect($this->getJson(meetingFeed())->assertOk()->json('data'))->toBe([]);
+    Sanctum::actingAs($psycho);
+    $this->getJson('/api/v1/psychopedagogy/meetings?week=2026-12-10')->assertOk()
+        ->assertJsonPath('data.0.id', $id)
+        ->assertJsonPath('data.0.status', 'cancelled');
+    // It no longer counts in the team's workload.
+    $this->getJson('/api/v1/psychopedagogy/overview?week=2026-12-10')->assertOk()
+        ->assertJsonPath('data.meetings_this_week', 0);
+
+    // Not twice, never edited nor completed afterwards.
+    $this->postJson("/api/v1/psychopedagogy/meetings/{$id}/cancel")->assertUnprocessable();
+    $this->putJson("/api/v1/psychopedagogy/meetings/{$id}", meetingPayload($scenario, [$mariana->id]))
+        ->assertUnprocessable()->assertJsonValidationErrors(['status']);
+    $this->postJson("/api/v1/psychopedagogy/meetings/{$id}/complete")->assertUnprocessable();
+    expect(CalendarEvent::withoutGlobalScopes()->count())->toBe(0);
+});
+
+it('does not cancel a meeting that already happened', function () {
+    Notification::fake();
+    $scenario = spaceScenario();
+    $id = scheduleMeeting($scenario, [$scenario['mariana']->id]);
+    $this->postJson("/api/v1/psychopedagogy/meetings/{$id}/complete")->assertOk();
+
+    $this->postJson("/api/v1/psychopedagogy/meetings/{$id}/cancel")->assertUnprocessable();
+    expect(PsychopedagogyMeeting::withoutGlobalScopes()->findOrFail($id)->status->value)->toBe('done');
+    Notification::assertNotSentTo($scenario['mariana'], CalendarEventCancelledNotification::class);
+});
+
+it('edits a meeting: «Cambió…» to who stays, «Te sacaron de…» to who is taken out, never naming the student', function () {
+    Notification::fake();
+    $scenario = spaceScenario();
+    ['psycho' => $psycho, 'director' => $director, 'mariana' => $mariana, 'nico' => $nico] = $scenario;
+    $id = scheduleMeeting($scenario, [$psycho->id, $mariana->id, $nico->id]);
+
+    $this->putJson("/api/v1/psychopedagogy/meetings/{$id}", meetingPayload($scenario, [$psycho->id, $mariana->id, $director->id], [
+        'scheduled_on' => '2026-12-11', 'start_time' => '09:00',
+    ]))->assertOk()->assertJsonPath('data.scheduled_on', '2026-12-11');
+
+    $noStudent = fn (array $data): bool => ! str_contains(json_encode($data, JSON_UNESCAPED_UNICODE), 'Lucía')
+        && ! str_contains(json_encode($data, JSON_UNESCAPED_UNICODE), 'Pereyra');
+
+    // Nico, taken out: what he knew (the old date), who took him out.
+    Notification::assertSentToTimes($nico, CalendarEventUninvitedNotification::class, 1);
+    Notification::assertSentTo($nico, CalendarEventUninvitedNotification::class, function ($notification, $channels, $notifiable) use ($psycho, $noStudent) {
+        $data = $notification->toArray($notifiable);
+
+        return $data['type'] === 'calendar_event_uninvited' && $data['event_type'] === 'meeting'
+            && $data['title'] === 'Reunión con equipo tratante' && $data['date'] === '2026-12-10' && $data['time'] === '15:30'
+            && $data['removed_by_id'] === $psycho->id && $noStudent($data);
+    });
+    Notification::assertNotSentTo($nico, CalendarEventRescheduledNotification::class);
+    // Mariana stays: the new date.
+    Notification::assertSentTo($mariana, CalendarEventRescheduledNotification::class, function ($notification, $channels, $notifiable) use ($noStudent) {
+        $data = $notification->toArray($notifiable);
+
+        return $data['date'] === '2026-12-11' && $data['time'] === '09:00' && $noStudent($data);
+    });
+    Notification::assertNotSentTo($mariana, CalendarEventUninvitedNotification::class);
+    // Whoever changed it is told nothing; Direction, just added, gets the invitation only.
+    Notification::assertNotSentTo($psycho, CalendarEventRescheduledNotification::class);
+    Notification::assertNotSentTo($psycho, CalendarEventUninvitedNotification::class);
+    Notification::assertNotSentTo($director, CalendarEventRescheduledNotification::class);
+
+    Sanctum::actingAs($nico);
+    expect($this->getJson(meetingFeed('2026-12-11'))->assertOk()->json('data'))->toBe([]);
+    // Invitees still see the student's name in the meeting in their calendar.
+    Sanctum::actingAs($mariana);
+    $this->getJson(meetingFeed('2026-12-11'))->assertOk()
+        ->assertJsonPath('data.0.shared.student.name', 'Lucía Pereyra');
+});
+
+it('lists the «Te sacaron de…» notice in the notifications of whoever was taken out', function () {
+    $scenario = spaceScenario();
+    ['mariana' => $mariana, 'nico' => $nico] = $scenario;
+    $id = scheduleMeeting($scenario, [$mariana->id, $nico->id]);
+    $this->putJson("/api/v1/psychopedagogy/meetings/{$id}", meetingPayload($scenario, [$mariana->id]))->assertOk();
+
+    Sanctum::actingAs($nico);
+    $notices = $this->getJson('/api/v1/notifications')->assertOk()->json('data');
+    $removed = collect($notices)->firstWhere('data.type', 'calendar_event_uninvited');
+    expect($removed)->not->toBeNull()
+        ->and($removed['data']['removed_by_name'])->toBe('Laura Ferrando')
+        ->and(json_encode($removed, JSON_UNESCAPED_UNICODE))->not->toContain('Lucía');
+});
+
+it('refuses editing a meeting to a role without permission, another school or invalid input', function () {
+    Notification::fake();
+    $scenario = spaceScenario();
+    ['mariana' => $mariana, 'director' => $director] = $scenario;
+    $id = scheduleMeeting($scenario, [$mariana->id]);
+
+    foreach ([$mariana, $director] as $user) {
+        Sanctum::actingAs($user);
+        $this->putJson("/api/v1/psychopedagogy/meetings/{$id}", meetingPayload($scenario, []))->assertForbidden();
+    }
+    Sanctum::actingAs(spaceScenario()['psycho']);
+    $this->putJson("/api/v1/psychopedagogy/meetings/{$id}", meetingPayload($scenario, []))->assertNotFound();
+
+    Sanctum::actingAs($scenario['psycho']);
+    $this->putJson("/api/v1/psychopedagogy/meetings/{$id}", meetingPayload($scenario, [$mariana->id], ['start_time' => '25:99', 'scheduled_on' => 'mañana']))
+        ->assertUnprocessable()->assertJsonValidationErrors(['start_time', 'scheduled_on']);
+    expect(PsychopedagogyMeeting::withoutGlobalScopes()->findOrFail($id)->start_time)->toBe('15:30');
+    Notification::assertNotSentTo($mariana, CalendarEventUninvitedNotification::class);
 });

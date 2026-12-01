@@ -1,4 +1,7 @@
-import { companionSummary } from "@/features/psychopedagogy-space/spaceText"
+import {
+  companionSummary,
+  specificationSubject,
+} from "@/features/psychopedagogy-space/spaceText"
 import { useCallback, useEffect, useState, type ReactNode } from "react"
 import { Link, useParams } from "react-router-dom"
 import { Ban, CircleCheck, FileText, GraduationCap, HeartHandshake } from "lucide-react"
@@ -38,6 +41,7 @@ import {
   type GradeAccommodation,
   type StudentGrade,
   type StudentTracking,
+  type TherapeuticCompanion,
 } from "@/types"
 import { AccommodationFormDialog } from "./AccommodationFormDialog"
 import { accommodationAppliesToAssessment, describeAccommodationScope } from "./accommodationScope"
@@ -270,13 +274,13 @@ export function StudentTrackingPage() {
             <div className="grid gap-2 text-sm">
               <Row label="Año de ingreso" value={String(student.enrollment_year)} />
               <Row label="Fecha de nacimiento" value={formatShortDate(student.birth_date)} />
-              {/* Screen 10: who accompanies the student now, with role, hours
-                  and days (only the current ones come from the server). */}
+              {/* Screen 10: whether someone accompanies the student now; who
+                  and their role go in the «Acompañante terapéutico» section. */}
               <Row
                 label="Acompañante terapéutico"
                 value={
                   tracking.therapeutic_companions && tracking.therapeutic_companions.length > 0
-                    ? tracking.therapeutic_companions.map(companionSummary).join(" / ")
+                    ? tracking.therapeutic_companions.map((companion) => companion.name).join(", ")
                     : student.has_therapeutic_companion
                       ? "Sí"
                       : "No"
@@ -289,6 +293,9 @@ export function StudentTrackingPage() {
             </div>
           </SectionCard>
 
+          {tracking.therapeutic_companions && tracking.therapeutic_companions.length > 0 && (
+            <CompanionSection companions={tracking.therapeutic_companions} />
+          )}
 
           <SectionCard title="Alertas abiertas">
             {tracking.alerts ? (
@@ -777,6 +784,53 @@ function OverallAverageBadge({ value }: { value: number | null }) {
 
 function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+/**
+ * «Acompañante terapéutico» (screen 10, ClickUp 1dfd3mc4bge delivery 2): each
+ * current companion with hours and days, and their role for this student —
+ * a row per subject («Todas» or one) and moment, with what the companion does.
+ * Dirección gets the rows without what the companion does («el motivo del
+ * acompañamiento»): the server leaves it out, so the column is not shown.
+ */
+function CompanionSection({ companions }: { companions: TherapeuticCompanion[] }) {
+  return (
+    <SectionCard title="Acompañante terapéutico">
+      <div className="grid gap-4">
+        {companions.map((companion) => {
+          const rows = companion.specifications ?? []
+          const withActivity = rows.some((row) => row.activity !== undefined)
+          return (
+            <div key={companion.id} className="grid gap-2" data-testid="companion-section">
+              <p className="text-sm font-medium">{companionSummary(companion)}</p>
+              {rows.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Sin rol especificado.</p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Materia</TableHead>
+                      <TableHead>Momento</TableHead>
+                      {withActivity && <TableHead>Qué hace el acompañante</TableHead>}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {rows.map((row) => (
+                      <TableRow key={row.id}>
+                        <TableCell>{specificationSubject(row)}</TableCell>
+                        <TableCell>{row.moment || "—"}</TableCell>
+                        {withActivity && <TableCell>{row.activity ?? "—"}</TableCell>}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </SectionCard>
+  )
 }
 
 function Row({ label, value }: { label: string; value: string }) {

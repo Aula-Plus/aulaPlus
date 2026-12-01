@@ -6,6 +6,7 @@ use App\Enums\CalendarEventType;
 use App\Models\CalendarEvent;
 use App\Models\PsychopedagogyMeeting;
 use App\Models\User;
+use App\Notifications\CalendarEventUninvitedNotification;
 
 /**
  * A meeting of psychopedagogy's agenda (screen 10) in people's calendars
@@ -21,10 +22,14 @@ use App\Models\User;
  * whoever could already open it (SharedEvents, decision 3B; screen 21 red
  * line: only the people cited see it). Never the meeting's notes or sheet.
  *
- * Only the people added since the last save are notified, and only the ones
- * taken out of the meeting are removed: someone who used «Quitar de mi
- * calendario» is not added back by an unrelated edit. The event is edited
- * only from the agenda — the personal-event endpoints refuse it.
+ * Only the people added since the last save get the invitation, and only the
+ * ones taken out of the meeting are removed — each with «Te sacaron de…»
+ * (ClickUp 1dfd3mc4bge delivery 2, R4): someone who used «Quitar de mi
+ * calendario» is not added back by an unrelated edit. A new date or time
+ * reaches the rest with «Cambió…»; cancelling the meeting removes the event
+ * from every calendar with «Se canceló…» (cancel). No notice names the
+ * student (R5). The event is edited only from the agenda — the
+ * personal-event endpoints refuse it.
  */
 class MeetingEvents
 {
@@ -59,6 +64,8 @@ class MeetingEvents
         ];
 
         $event = $meeting->calendarEvent;
+        $before = null;
+        $removalNotice = null;
 
         if ($event === null) {
             $owner = $meeting->created_by_id !== null
@@ -75,17 +82,27 @@ class MeetingEvents
             $this->participants->addOwner($event, $owner);
             // A meeting from before this link existed: everyone cited is new.
             $previousAttendeeIds = [];
-            $before = null;
-        } else {
+        }
+
+        $currentIds = $meeting->attendees()->pluck('users.id')->map(fn ($id) => (int) $id)->all();
+        $removedIds = array_values(array_diff($previousAttendeeIds, $currentIds, [$event->created_by_id]));
+
+        if (! $event->wasRecentlyCreated) {
+            // The people taken out are told what they knew: the event as it
+            // was before this edit (the notice snapshots it now).
+            if ($removedIds !== []) {
+                $removalNotice = new CalendarEventUninvitedNotification($event, $actor);
+            }
             $before = $this->participants->when($event);
             $event->update($attributes);
         }
 
-        $currentIds = $meeting->attendees()->pluck('users.id')->map(fn ($id) => (int) $id)->all();
-
-        $removedIds = array_values(array_diff($previousAttendeeIds, $currentIds, [$event->created_by_id]));
         foreach ($this->users($meeting, $removedIds) as $user) {
             $this->participants->remove($event, $user);
+            // Whoever made the change knows; a deactivated person reads no notices.
+            if ($removalNotice !== null && $user->id !== $actor->id && $user->disabled_at === null) {
+                $user->notify($removalNotice);
+            }
         }
 
         $addedIds = array_values(array_diff($currentIds, $previousAttendeeIds));
@@ -99,6 +116,24 @@ class MeetingEvents
         }
 
         return $event;
+    }
+
+    /**
+     * «Cancelar» (ClickUp 1dfd3mc4bge delivery 2, R4): the meeting's event
+     * leaves every calendar and each other participant gets «Se canceló…»
+     * (EventParticipants::cancel) — the same notice as a cancelled personal
+     * event, never naming the student. The meeting itself stays in the agenda
+     * as cancelled (the caller sets its status).
+     */
+    public function cancel(PsychopedagogyMeeting $meeting, User $actor): void
+    {
+        $event = $meeting->calendarEvent;
+        if ($event === null) {
+            return;
+        }
+
+        $meeting->forceFill(['calendar_event_id' => null])->save();
+        $this->participants->cancel($event, $actor);
     }
 
     /**
