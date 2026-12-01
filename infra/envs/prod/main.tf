@@ -13,3 +13,11 @@ module "network" {
   source = "../../modules/network"
   name   = local.name
 }
+
+module "database" {
+  source               = "../../modules/database"
+  name                 = local.name
+  ssm_prefix           = local.ssm_prefix
+  private_subnet_ids   = module.network.private_subnet_ids
+  db_security_group_id = module.network.db_security_group_id
+}
