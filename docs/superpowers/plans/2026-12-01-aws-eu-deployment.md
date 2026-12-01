@@ -2565,6 +2565,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - Modify: `infra/envs/prod/main.tf`, `infra/envs/prod/outputs.tf`
 - Create: `infra/scripts/set-github-vars.sh`
 - Create: `.github/workflows/deploy.yml`
+- Modify: `.github/workflows/ci.yml` (reusable, no CI on push to main)
 
 **Interfaces:**
 - Consumes: backend outputs (ECR, cluster, services, task families, role ARNs) and frontend outputs (bucket, distribution).
@@ -2809,15 +2810,15 @@ echo "$outputs" | jq -r 'to_entries[] | "\(.key)\t\(.value)"' |
 
 Then run `chmod +x infra/scripts/set-github-vars.sh`.
 
-- [ ] **Step 6: `.github/workflows/deploy.yml`**
+- [ ] **Step 6: `.github/workflows/deploy.yml` and the `ci.yml` change.**
+
+Deploys run on push to `main` (a `workflow_run` trigger always runs on the default branch, `develop`, which the `production` environment rejects). `deploy.yml` calls `ci.yml` as a reusable workflow and deploys only if it passes. In `ci.yml`: add `workflow_call:` under `on:`, change `push: branches` to `[develop]` (main gets CI through `deploy.yml`; PRs keep `pull_request`), and set `cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}` so a run on main is never cancelled mid-deploy. Every `vars.*` / step output used in a `run:` script is passed through `env:`. After `services-stable`, a verification step fails the job if the services are not on the new task definitions (circuit-breaker rollback).
 
 ```yaml
 name: Deploy
 
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  push:
     branches: [main]
   workflow_dispatch:
 
@@ -2830,21 +2831,26 @@ permissions:
   contents: read
 
 jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
   deploy:
     name: Deploy to AWS (eu-west-1)
-    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    needs: ci
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production
     env:
       AWS_REGION: eu-west-1
-      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      SHA: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.SHA }}
 
       - name: AWS credentials (OIDC, no stored keys)
-        uses: aws-actions/configure-aws-credentials@v5
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -2853,12 +2859,27 @@ jobs:
         id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      - uses: docker/setup-qemu-action@v3
+      # ECR tags are immutable: a re-run of the same SHA reuses the already pushed image.
+      - name: Check whether the image tag already exists
+        id: image
+        env:
+          ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+        run: |
+          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids imageTag="$SHA" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-qemu-action@v4
+        if: steps.image.outputs.exists != 'true'
+
+      - uses: docker/setup-buildx-action@v4
+        if: steps.image.outputs.exists != 'true'
 
       - name: Build and push API image (arm64)
-        uses: docker/build-push-action@v6
+        if: steps.image.outputs.exists != 'true'
+        uses: docker/build-push-action@v7
         with:
           context: api
           platforms: linux/arm64
@@ -2884,10 +2905,13 @@ jobs:
       - name: Run migrations and seeders
         env:
           CLUSTER: ${{ vars.ECS_CLUSTER }}
+          MIGRATE_TASKDEF: ${{ steps.taskdefs.outputs.migrate }}
+          SUBNETS: ${{ vars.SUBNETS }}
+          APP_SECURITY_GROUP: ${{ vars.APP_SECURITY_GROUP }}
         run: |
           task=$(aws ecs run-task --cluster "$CLUSTER" --launch-type FARGATE \
-            --task-definition "${{ steps.taskdefs.outputs.migrate }}" \
-            --network-configuration "awsvpcConfiguration={subnets=[${{ vars.SUBNETS }}],securityGroups=[${{ vars.APP_SECURITY_GROUP }}],assignPublicIp=ENABLED}" \
+            --task-definition "$MIGRATE_TASKDEF" \
+            --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$APP_SECURITY_GROUP],assignPublicIp=ENABLED}" \
             --query 'tasks[0].taskArn' --output text)
           aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$task"
           code=$(aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$task" --query 'tasks[0].containers[0].exitCode' --output text)
@@ -2898,10 +2922,30 @@ jobs:
         env:
           CLUSTER: ${{ vars.ECS_CLUSTER }}
           PREFIX: ${{ vars.ECS_PREFIX }}
+          WEB_TASKDEF: ${{ steps.taskdefs.outputs.web }}
+          WORKER_TASKDEF: ${{ steps.taskdefs.outputs.worker }}
         run: |
-          aws ecs update-service --cluster "$CLUSTER" --service "$PREFIX-web" --task-definition "${{ steps.taskdefs.outputs.web }}" > /dev/null
-          aws ecs update-service --cluster "$CLUSTER" --service "$PREFIX-worker" --task-definition "${{ steps.taskdefs.outputs.worker }}" > /dev/null
+          aws ecs update-service --cluster "$CLUSTER" --service "$PREFIX-web" --task-definition "$WEB_TASKDEF" > /dev/null
+          aws ecs update-service --cluster "$CLUSTER" --service "$PREFIX-worker" --task-definition "$WORKER_TASKDEF" > /dev/null
           aws ecs wait services-stable --cluster "$CLUSTER" --services "$PREFIX-web" "$PREFIX-worker"
+
+      # A circuit-breaker rollback leaves a "stable" service on the old revision: check the rollout landed.
+      - name: Verify the rollout landed
+        env:
+          CLUSTER: ${{ vars.ECS_CLUSTER }}
+          PREFIX: ${{ vars.ECS_PREFIX }}
+          WEB_TASKDEF: ${{ steps.taskdefs.outputs.web }}
+          WORKER_TASKDEF: ${{ steps.taskdefs.outputs.worker }}
+        run: |
+          web_def=$(aws ecs describe-services --cluster "$CLUSTER" --services "$PREFIX-web" --query 'services[0].taskDefinition' --output text)
+          web_state=$(aws ecs describe-services --cluster "$CLUSTER" --services "$PREFIX-web" --query 'services[0].deployments[0].rolloutState' --output text)
+          worker_def=$(aws ecs describe-services --cluster "$CLUSTER" --services "$PREFIX-worker" --query 'services[0].taskDefinition' --output text)
+          echo "web running: $web_def ($web_state)"
+          echo "worker running: $worker_def"
+          if [ "$web_def" != "$WEB_TASKDEF" ] || [ "$web_state" != "COMPLETED" ] || [ "$worker_def" != "$WORKER_TASKDEF" ]; then
+            echo "::error::Rollout did not land (rolled back?). Expected web=$WEB_TASKDEF worker=$WORKER_TASKDEF"
+            exit 1
+          fi
 
       - uses: actions/setup-node@v7
         with:
@@ -2918,12 +2962,13 @@ jobs:
       - name: Publish SPA
         env:
           BUCKET: ${{ vars.FRONTEND_BUCKET }}
+          DISTRIBUTION_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
         run: |
           # Hashed bundles: cache for a year. Old ones are kept so open tabs keep working.
           aws s3 sync web/dist/assets "s3://$BUCKET/assets" --cache-control "public,max-age=31536000,immutable"
           # Everything else (index.html, favicons): always revalidate.
           aws s3 sync web/dist "s3://$BUCKET" --exclude "assets/*" --cache-control "no-cache"
-          aws cloudfront create-invalidation --distribution-id "${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}" --paths "/*" > /dev/null
+          aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths "/*" > /dev/null
 ```
 
 - [ ] **Step 7: Validate and commit.**
@@ -2931,7 +2976,7 @@ jobs:
 ```bash
 tf . fmt -recursive && tf envs/prod init -backend=false && tf envs/prod validate
 docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:latest .github/workflows/deploy.yml .github/workflows/ci.yml
-git add infra .github/workflows/deploy.yml && git commit -m "CI/CD: deploy a AWS con OIDC (imagen, migraciones, servicios y SPA)
+git add infra .github/workflows/deploy.yml .github/workflows/ci.yml && git commit -m "CI/CD: deploy a AWS con OIDC (imagen, migraciones, servicios y SPA)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
@@ -3219,6 +3264,13 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 ### Task 13: First apply
 
+- [ ] **Step 0: Create the protected GitHub environment** (owner, before any apply and before the first merge to `main`, so an unprotected `production` environment never exists).
+
+```bash
+gh api -X PUT repos/Aula-Plus/aulaPlus/environments/production -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
+gh api -X POST repos/Aula-Plus/aulaPlus/environments/production/deployment-branch-policies -f name=main -f type=branch
+```
+
 - [ ] **Step 1: Create the state bucket** (owner, with SSO):
 
 ```bash
@@ -3248,21 +3300,25 @@ terraform -chdir=infra/envs/prod apply tfplan
 
 Expected: about 90 resources created; the certificates validate once DNS resolves. Then confirm the SNS subscription in the alert email inbox.
 
+- [ ] **Step 4b: Back up APP_KEY offline** (owner). Losing it makes encrypted minors' data unreadable. Store the output in the team password manager; never let Terraform recreate it (`prevent_destroy`), and rotate only through `APP_PREVIOUS_KEYS`.
+
+```bash
+aws ssm get-parameter --name /aulaplus/prod/APP_KEY --with-decryption --query Parameter.Value --output text
+```
+
 - [ ] **Step 5: Ask SES for production access** (owner). SES console (eu-west-1) → Account dashboard → Request production access → transactional mail: invitations and notifications for school staff. Check that the identity `aulaplus.com.uy` shows **Verified**.
 
 ### Task 14: First deploy
 
-- [ ] **Step 1: Create the GitHub environment and its variables.**
+- [ ] **Step 1: Set the environment variables** (the environment itself was created in Task 13, Step 0).
 
 ```bash
-gh api -X PUT repos/Aula-Plus/aulaPlus/environments/production -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
-gh api -X POST repos/Aula-Plus/aulaPlus/environments/production/deployment-branch-policies -f name=main -f type=branch
 infra/scripts/set-github-vars.sh
 ```
 
 Expected: `set AWS_DEPLOY_ROLE_ARN` … `set VITE_API_URL` (9 lines).
 
-- [ ] **Step 2: Run the deploy.** `gh workflow run deploy.yml --ref main`, then `gh run watch`. Expected: image pushed, the migrate task exits 0, services stable with 0 tasks, SPA published.
+- [ ] **Step 2: Run the deploy.** `gh workflow run deploy.yml --ref main`, then `gh run watch`. From now on every push to `main` deploys automatically (CI first, same workflow). Expected: image pushed, the migrate task exits 0, services stable with 0 tasks, SPA published.
 
 - [ ] **Step 3: Start the services.** Set `running = true` in `prod.auto.tfvars`, then:
 

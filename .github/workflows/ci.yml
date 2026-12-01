@@ -1,14 +1,17 @@
 name: CI
 
 on:
+  # main gets its CI through deploy.yml (reusable call), so it is not listed in push.
   push:
-    branches: [main, develop]
+    branches: [develop]
   pull_request:
     branches: [main, develop]
+  workflow_call:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A run on main is part of a deploy: never cancel it midway.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   api:

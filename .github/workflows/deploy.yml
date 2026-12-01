@@ -1,9 +1,7 @@
 name: Deploy
 
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  push:
     branches: [main]
   workflow_dispatch:
 
@@ -16,14 +14,19 @@ permissions:
   contents: read
 
 jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
   deploy:
     name: Deploy to AWS (eu-west-1)
-    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    needs: ci
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production
     env:
       AWS_REGION: eu-west-1
-      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      SHA: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -85,10 +88,13 @@ jobs:
       - name: Run migrations and seeders
         env:
           CLUSTER: ${{ vars.ECS_CLUSTER }}
+          MIGRATE_TASKDEF: ${{ steps.taskdefs.outputs.migrate }}
+          SUBNETS: ${{ vars.SUBNETS }}
+          APP_SECURITY_GROUP: ${{ vars.APP_SECURITY_GROUP }}
         run: |
           task=$(aws ecs run-task --cluster "$CLUSTER" --launch-type FARGATE \
-            --task-definition "${{ steps.taskdefs.outputs.migrate }}" \
-            --network-configuration "awsvpcConfiguration={subnets=[${{ vars.SUBNETS }}],securityGroups=[${{ vars.APP_SECURITY_GROUP }}],assignPublicIp=ENABLED}" \
+            --task-definition "$MIGRATE_TASKDEF" \
+            --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$APP_SECURITY_GROUP],assignPublicIp=ENABLED}" \
             --query 'tasks[0].taskArn' --output text)
           aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$task"
           code=$(aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$task" --query 'tasks[0].containers[0].exitCode' --output text)
@@ -99,10 +105,30 @@ jobs:
         env:
           CLUSTER: ${{ vars.ECS_CLUSTER }}
           PREFIX: ${{ vars.ECS_PREFIX }}
+          WEB_TASKDEF: ${{ steps.taskdefs.outputs.web }}
+          WORKER_TASKDEF: ${{ steps.taskdefs.outputs.worker }}
         run: |
-          aws ecs update-service --cluster "$CLUSTER" --service "$PREFIX-web" --task-definition "${{ steps.taskdefs.outputs.web }}" > /dev/null
-          aws ecs update-service --cluster "$CLUSTER" --service "$PREFIX-worker" --task-definition "${{ steps.taskdefs.outputs.worker }}" > /dev/null
+          aws ecs update-service --cluster "$CLUSTER" --service "$PREFIX-web" --task-definition "$WEB_TASKDEF" > /dev/null
+          aws ecs update-service --cluster "$CLUSTER" --service "$PREFIX-worker" --task-definition "$WORKER_TASKDEF" > /dev/null
           aws ecs wait services-stable --cluster "$CLUSTER" --services "$PREFIX-web" "$PREFIX-worker"
+
+      # A circuit-breaker rollback leaves a "stable" service on the old revision: check the rollout landed.
+      - name: Verify the rollout landed
+        env:
+          CLUSTER: ${{ vars.ECS_CLUSTER }}
+          PREFIX: ${{ vars.ECS_PREFIX }}
+          WEB_TASKDEF: ${{ steps.taskdefs.outputs.web }}
+          WORKER_TASKDEF: ${{ steps.taskdefs.outputs.worker }}
+        run: |
+          web_def=$(aws ecs describe-services --cluster "$CLUSTER" --services "$PREFIX-web" --query 'services[0].taskDefinition' --output text)
+          web_state=$(aws ecs describe-services --cluster "$CLUSTER" --services "$PREFIX-web" --query 'services[0].deployments[0].rolloutState' --output text)
+          worker_def=$(aws ecs describe-services --cluster "$CLUSTER" --services "$PREFIX-worker" --query 'services[0].taskDefinition' --output text)
+          echo "web running: $web_def ($web_state)"
+          echo "worker running: $worker_def"
+          if [ "$web_def" != "$WEB_TASKDEF" ] || [ "$web_state" != "COMPLETED" ] || [ "$worker_def" != "$WORKER_TASKDEF" ]; then
+            echo "::error::Rollout did not land (rolled back?). Expected web=$WEB_TASKDEF worker=$WORKER_TASKDEF"
+            exit 1
+          fi
 
       - uses: actions/setup-node@v7
         with:
@@ -119,9 +145,10 @@ jobs:
       - name: Publish SPA
         env:
           BUCKET: ${{ vars.FRONTEND_BUCKET }}
+          DISTRIBUTION_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
         run: |
           # Hashed bundles: cache for a year. Old ones are kept so open tabs keep working.
           aws s3 sync web/dist/assets "s3://$BUCKET/assets" --cache-control "public,max-age=31536000,immutable"
           # Everything else (index.html, favicons): always revalidate.
           aws s3 sync web/dist "s3://$BUCKET" --exclude "assets/*" --cache-control "no-cache"
-          aws cloudfront create-invalidation --distribution-id "${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}" --paths "/*" > /dev/null
+          aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths "/*" > /dev/null
