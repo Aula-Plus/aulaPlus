@@ -92,3 +92,44 @@ it('changes the version when a file changes', function () {
         ->and($version('one'))->toBe($version('same'))
         ->and($version('one'))->not->toBe($version('other'));
 });
+
+it('candidate composes a prompt for every type', function (string $type) {
+    app(AiInstructions::class)->use(AiInstructions::SET_CANDIDATE);
+
+    $prompt = composedPrompt(AIProposalType::from($type));
+    $current = file_get_contents(base_path("tests/Fixtures/ai-prompts/{$type}.txt"));
+    $schemaLine = trim(substr($current, strrpos($current, "\n\n")));
+
+    expect($prompt)->toContain('Respondé ÚNICAMENTE con un objeto JSON válido')
+        ->and($prompt)->toEndWith($schemaLine)
+        ->and($prompt)->not->toBe($current)
+        ->and($prompt)->not->toMatch('/\{\{\w+\}\}/');
+})->with(['annual_plan', 'unit', 'class_session', 'assessment']);
+
+it('candidate keeps the output contract', function () {
+    app(AiInstructions::class)->use(AiInstructions::SET_CANDIDATE);
+
+    $prompt = composedPrompt(AIProposalType::ClassSession);
+
+    foreach (['"opening"', '"central_activity"', '"closing"', '"materials"', '"assessment"', '"rationale"', '"data_used"', '"regenerate_sections"', '"reference_example"', '"accommodation_input"', '"subject_program"'] as $key) {
+        expect($prompt)->toContain($key);
+    }
+});
+
+it('candidate drops the fixed language and the framework rules', function (string $type) {
+    app(AiInstructions::class)->use(AiInstructions::SET_CANDIDATE);
+
+    expect(composedPrompt(AIProposalType::from($type)))
+        ->not->toContain('en español, sin HTML')
+        ->not->toContain('command words')
+        ->not->toContain('MYP')
+        ->not->toContain('IGCSE');
+})->with(['class_session', 'assessment']);
+
+it('candidate has a different version than current', function () {
+    $instructions = app(AiInstructions::class);
+    $current = $instructions->version();
+    $instructions->use(AiInstructions::SET_CANDIDATE);
+
+    expect($instructions->version())->not->toBe($current);
+});
