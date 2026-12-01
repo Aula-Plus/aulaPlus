@@ -63,3 +63,14 @@ module "backend" {
   support_notify_emails = var.support_notify_emails
   running               = var.running
 }
+
+module "frontend" {
+  source     = "../../modules/frontend"
+  name       = local.name
+  app_domain = local.app_domain
+  zone_id    = aws_route53_zone.main.zone_id
+  providers = {
+    aws           = aws
+    aws.us_east_1 = aws.us_east_1
+  }
+}
