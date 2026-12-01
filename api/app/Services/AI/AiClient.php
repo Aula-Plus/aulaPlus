@@ -34,6 +34,12 @@ class AiClient
 
     public const BEDROCK_ANTHROPIC_VERSION = 'bedrock-2023-05-31';
 
+    /**
+     * A reply cut at max_tokens or refused carries no usable answer: its text
+     * is dropped, so the callers treat it as an invalid response.
+     */
+    public const INCOMPLETE_STOP_REASONS = ['max_tokens', 'refusal'];
+
     public function send(AiCall $call): AiCallResult
     {
         $provider = AiProvider::provider();
@@ -119,17 +125,40 @@ class AiClient
             return new AiCallResult(AiCallOutcome::HttpError, null, $response->status(), new AiUsage, $latency, $provider, $model);
         }
 
-        $text = $response->json('content.0.text');
+        $stopReason = $response->json('stop_reason');
+        $stopReason = is_string($stopReason) ? $stopReason : null;
 
         return new AiCallResult(
             AiCallOutcome::Ok,
-            is_string($text) ? $text : null,
+            in_array($stopReason, self::INCOMPLETE_STOP_REASONS, true) ? null : $this->textOf($response->json('content')),
             $response->status(),
             AiUsage::fromResponse($response->json('usage')),
             $latency,
             $provider,
             $model,
+            $stopReason,
         );
+    }
+
+    /**
+     * The text of the first `text` block. Models from Claude 5 on think by
+     * default when the request sends no `thinking` field, so the reply can
+     * start with a `thinking` block (empty under the default display): the
+     * first block is not always the answer.
+     */
+    private function textOf(mixed $content): ?string
+    {
+        if (! is_array($content)) {
+            return null;
+        }
+
+        foreach ($content as $block) {
+            if (is_array($block) && ($block['type'] ?? null) === 'text' && is_string($block['text'] ?? null)) {
+                return $block['text'];
+            }
+        }
+
+        return null;
     }
 
     /**

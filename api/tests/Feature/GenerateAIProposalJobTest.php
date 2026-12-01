@@ -212,6 +212,39 @@ it('generates through bedrock when bedrock is the provider', function () use ($v
     Http::assertNotSent(fn ($request) => str_contains($request->url(), 'api.anthropic.com'));
 });
 
+it('generates when the bedrock reply starts with a thinking block', function () use ($validUnit) {
+    config([
+        'services.ai.provider' => 'bedrock',
+        'services.bedrock.api_key' => 'bedrock-test-key',
+        'services.bedrock.region' => 'eu-west-1',
+        'services.bedrock.model' => 'eu.anthropic.claude-sonnet-5-5',
+    ]);
+    Http::fake(['bedrock-runtime.eu-west-1.amazonaws.com/*' => Http::response([
+        'content' => [
+            ['type' => 'thinking', 'thinking' => '', 'signature' => 'sig'],
+            ['type' => 'text', 'text' => json_encode($validUnit)],
+        ],
+        'stop_reason' => 'end_turn',
+    ], 200)]);
+    $proposal = pendingProposal();
+
+    GenerateAIProposalJob::dispatchSync($proposal);
+
+    expect($proposal->refresh()->status)->toBe(AIProposalStatus::Completed);
+});
+
+it('does not complete a proposal whose reply was cut at max_tokens', function () use ($validUnit) {
+    Http::fake(['api.anthropic.com/*' => Http::response([
+        ...anthropicText(json_encode($validUnit)),
+        'stop_reason' => 'max_tokens',
+    ], 200)]);
+    $proposal = pendingProposal();
+
+    GenerateAIProposalJob::dispatchSync($proposal);
+
+    expect($proposal->refresh()->status)->not->toBe(AIProposalStatus::Completed);
+});
+
 it('leaves a usage record for the proposal', function () use ($validUnit) {
     Http::fake(['api.anthropic.com/*' => Http::response([
         ...anthropicText(json_encode($validUnit)),

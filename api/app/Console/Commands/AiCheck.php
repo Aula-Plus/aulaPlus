@@ -32,9 +32,14 @@ class AiCheck extends Command
             feature: 'check',
             system: 'Answer with one word.',
             userMessage: 'Say OK.',
-            maxTokens: 20,
+            // Room for a short thought before the word: Claude 5 models
+            // think by default and thinking counts against max_tokens.
+            maxTokens: 512,
             timeoutSeconds: 30,
         ));
+
+        // A 200 is not enough: the reply must carry text the jobs can read.
+        $answered = $result->ok() && trim((string) $result->text) !== '';
 
         $cost = AiPricing::estimateUsd($result->provider, $result->model, $result->usage);
 
@@ -43,12 +48,14 @@ class AiCheck extends Command
             ['model', $result->model ?? '—'],
             ['outcome', $result->outcome->value],
             ['http status', $result->httpStatus ?? '—'],
+            ['stop reason', $result->stopReason ?? '—'],
+            ['text received', $answered ? 'yes' : 'no'],
             ['latency ms', $result->latencyMs],
             ['input tokens', $result->usage->inputTokens],
             ['output tokens', $result->usage->outputTokens],
             ['estimated cost usd', $cost === null ? '—' : number_format($cost, 6)],
         ]);
 
-        return $result->ok() ? self::SUCCESS : self::FAILURE;
+        return $answered ? self::SUCCESS : self::FAILURE;
     }
 }

@@ -138,3 +138,42 @@ it('sends nothing when the provider is not configured', function (array $config)
         'services.bedrock.model' => 'eu.anthropic.claude-sonnet-5-5',
     ]],
 ]);
+
+it('reads the first text block when the reply starts with thinking', function () {
+    Http::fake(['api.anthropic.com/*' => Http::response([
+        'content' => [
+            ['type' => 'thinking', 'thinking' => '', 'signature' => 'sig'],
+            ['type' => 'text', 'text' => 'hola'],
+        ],
+        'stop_reason' => 'end_turn',
+        'usage' => ['input_tokens' => 12, 'output_tokens' => 40],
+    ], 200)]);
+
+    $result = app(AiClient::class)->send(clientCall());
+
+    expect($result->ok())->toBeTrue()
+        ->and($result->text)->toBe('hola')
+        ->and($result->stopReason)->toBe('end_turn');
+});
+
+it('has no text when the reply has only thinking', function () {
+    Http::fake(['api.anthropic.com/*' => Http::response([
+        'content' => [['type' => 'thinking', 'thinking' => '', 'signature' => 'sig']],
+        'stop_reason' => 'end_turn',
+    ], 200)]);
+
+    expect(app(AiClient::class)->send(clientCall())->text)->toBeNull();
+});
+
+it('drops the text of a reply that did not finish', function (string $stopReason) {
+    Http::fake(['api.anthropic.com/*' => Http::response([
+        ...messagesReply('{"name": "Unidad'),
+        'stop_reason' => $stopReason,
+    ], 200)]);
+
+    $result = app(AiClient::class)->send(clientCall());
+
+    expect($result->ok())->toBeTrue()
+        ->and($result->text)->toBeNull()
+        ->and($result->stopReason)->toBe($stopReason);
+})->with(['max_tokens', 'refusal']);

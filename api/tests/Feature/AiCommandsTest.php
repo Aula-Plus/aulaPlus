@@ -41,6 +41,18 @@ it('fails the check when the provider answers an error', function () {
         ->assertExitCode(1);
 });
 
+it('fails the check when the reply carries no text', function () {
+    Http::fake(['api.anthropic.com/*' => Http::response([
+        'content' => [['type' => 'thinking', 'thinking' => '', 'signature' => 'sig']],
+        'stop_reason' => 'max_tokens',
+        'usage' => ['input_tokens' => 10, 'output_tokens' => 512],
+    ], 200)]);
+
+    $this->artisan('app:ai-check')
+        ->expectsOutputToContain('max_tokens')
+        ->assertExitCode(1);
+});
+
 it('fails the check without calling when not configured', function () {
     config(['services.ai.provider' => 'bedrok']);
     Http::fake();

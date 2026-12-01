@@ -15,6 +15,7 @@ final readonly class AiCallResult
         public int $latencyMs,
         public string $provider,
         public ?string $model,
+        public ?string $stopReason = null,
     ) {}
 
     public function ok(): bool
