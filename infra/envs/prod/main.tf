@@ -21,3 +21,14 @@ module "database" {
   private_subnet_ids   = module.network.private_subnet_ids
   db_security_group_id = module.network.db_security_group_id
 }
+
+module "storage" {
+  source = "../../modules/storage"
+  name   = local.name
+}
+
+module "mail" {
+  source  = "../../modules/mail"
+  domain  = var.domain
+  zone_id = aws_route53_zone.main.zone_id
+}
