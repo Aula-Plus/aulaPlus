@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Contracts\StatusChangeNotifier;
 use App\Listeners\LogLoginUsageEvent;
 use App\Notifications\LogNotifier;
+use App\Services\AI\AiInstructions;
 use App\Services\SchoolYears\SchoolYearCalendar;
 use App\Support\Tenancy;
 use Illuminate\Auth\Events\Login;
@@ -41,6 +42,9 @@ class AppServiceProvider extends ServiceProvider
 
         // Screen 26: the last closed year is read once per request (or job).
         $this->app->scoped(SchoolYearCalendar::class);
+
+        // One instruction set per process: the job and app:ai-eval share it.
+        $this->app->singleton(AiInstructions::class);
     }
 
     /**
