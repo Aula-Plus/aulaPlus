@@ -14,7 +14,8 @@ use Illuminate\Validation\Rule;
  * field of the school's own — name, a short explanation of what it means for
  * the school, whether it is for the AI or only for the record, type (never
  * `automatic`), options for the list types, and the framework it goes in
- * (null = every framework).
+ * (null = every framework). ANEP's own fields go in «ANEP · Primaria» or
+ * «ANEP · Secundaria», never in the framework-level `anep`.
  */
 class SchoolPlannerFieldRequest extends FormRequest
 {
@@ -35,7 +36,7 @@ class SchoolPlannerFieldRequest extends FormRequest
             'description' => ['nullable', 'string', 'max:300'],
             'purpose' => ['required', Rule::in(SchoolPlannerField::PURPOSES)],
             'type' => ['required', Rule::in(PlannerFieldType::customValues())],
-            'family' => ['nullable', Rule::enum(PlannerFamily::class)->except([PlannerFamily::Common])],
+            'family' => ['nullable', Rule::enum(PlannerFamily::class)->except([PlannerFamily::Common, PlannerFamily::Anep])],
             'options' => $type?->hasOptions()
                 ? ['required', 'array', 'min:2', 'max:30']
                 : ['prohibited'],
