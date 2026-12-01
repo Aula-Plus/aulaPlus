@@ -39,11 +39,26 @@ jobs:
         id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
+      # ECR tags are immutable: a re-run of the same SHA reuses the already pushed image.
+      - name: Check whether the image tag already exists
+        id: image
+        env:
+          ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+        run: |
+          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids imageTag="$SHA" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: docker/setup-qemu-action@v4
+        if: steps.image.outputs.exists != 'true'
 
       - uses: docker/setup-buildx-action@v4
+        if: steps.image.outputs.exists != 'true'
 
       - name: Build and push API image (arm64)
+        if: steps.image.outputs.exists != 'true'
         uses: docker/build-push-action@v7
         with:
           context: api
