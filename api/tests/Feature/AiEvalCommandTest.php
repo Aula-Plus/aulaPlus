@@ -1,5 +1,7 @@
 <?php
 
+use App\Models\School;
+use App\Services\AiEval\EvalSchoolBuilder;
 use Database\Seeders\CurricularFrameworkSeeder;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -63,14 +65,15 @@ it('refuses when the provider is not configured', function () {
     Http::assertNothingSent();
 });
 
-it('refuses an unknown instruction set before any call', function () {
+it('refuses an unknown instruction set before any call or rebuild', function () {
     Http::fake();
 
-    $this->artisan('app:ai-eval', ['--variant' => ['a,model-a,default,candidat'], '--cases' => 'C01', '--out' => $this->evalOut])
+    $this->artisan('app:ai-eval', ['--variant' => ['a,model-a,default,candidat'], '--cases' => 'C01', '--out' => $this->evalOut, '--fresh' => true])
         ->expectsOutputToContain('Unknown instruction set')
         ->assertExitCode(1);
 
     Http::assertNothingSent();
+    expect(School::query()->where('slug', EvalSchoolBuilder::SLUG)->exists())->toBeFalse();
 });
 
 it('writes the five files', function () {

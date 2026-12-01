@@ -37,6 +37,8 @@ class AiEvalRunner
 
     private const PROVIDER_HTTP_ERROR_PREFIX = 'AI provider returned HTTP ';
 
+    private const UNEXPECTED_ERROR_PREFIX = 'error inesperado: ';
+
     public function __construct(protected AiInstructions $instructions) {}
 
     /** @return list<array<string, mixed>> the case catalog, in order */
@@ -73,15 +75,15 @@ class AiEvalRunner
         $modelKey = AiProvider::provider() === AiProvider::BEDROCK ? 'services.bedrock.model' : 'services.anthropic.model';
         $original = ['model' => config($modelKey), 'effort' => config('services.ai.effort'), 'set' => $this->instructions->set()];
 
-        config([$modelKey => $variant->model, 'services.ai.effort' => $variant->effort]);
-        $this->instructions->use($variant->instructions);
-
         try {
+            config([$modelKey => $variant->model, 'services.ai.effort' => $variant->effort]);
+            $this->instructions->use($variant->instructions);
             $results = [];
             $proposals = [];
             $stopReason = null;
+            $firstRun = true;
 
-            foreach ($cases as $index => $case) {
+            foreach ($cases as $case) {
                 $started = microtime(true);
 
                 $result = match (true) {
@@ -89,15 +91,20 @@ class AiEvalRunner
                     $case['regenerates'] !== null && ! isset($proposals[$case['regenerates']]) => new EvalResult(
                         $case['id'], $variant->label, EvalResult::SKIPPED, error: "falló el caso base {$case['regenerates']}",
                     ),
-                    default => $this->runCase($school, $variant, $case, $proposals),
+                    default => $this->runSafely($school, $variant, $case, $proposals),
                 };
 
                 if ($result->status === EvalResult::COMPLETED) {
                     $proposals[$case['id']] = $result->proposalId;
                 }
 
-                if ($index === 0 && $result->status === EvalResult::ERROR && $this->isProviderFailure($result->error)) {
-                    $stopReason = "la variante falló en el primer caso: {$result->error}";
+                // The first case that actually ran decides: a provider (or
+                // unexpected) failure there would repeat in every case.
+                if ($result->status !== EvalResult::SKIPPED) {
+                    if ($firstRun && $result->status === EvalResult::ERROR && $this->isProviderFailure($result->error)) {
+                        $stopReason = "la variante falló en el primer caso: {$result->error}";
+                    }
+                    $firstRun = false;
                 }
 
                 $results[] = $result;
@@ -111,6 +118,23 @@ class AiEvalRunner
         } finally {
             config([$modelKey => $original['model'], 'services.ai.effort' => $original['effort']]);
             $this->instructions->use($original['set']);
+        }
+    }
+
+    /**
+     * One case; an unexpected exception becomes an error result (the calls
+     * already paid for in this run are kept) and stops the variant when it
+     * happens on its first case.
+     *
+     * @param  array<string, mixed>  $case
+     * @param  array<string, int>  $proposals
+     */
+    protected function runSafely(EvalSchool $school, EvalVariant $variant, array $case, array $proposals): EvalResult
+    {
+        try {
+            return $this->runCase($school, $variant, $case, $proposals);
+        } catch (\Throwable $e) {
+            return new EvalResult($case['id'], $variant->label, EvalResult::ERROR, error: self::UNEXPECTED_ERROR_PREFIX.class_basename($e));
         }
     }
 
@@ -251,16 +275,29 @@ class AiEvalRunner
         return $flags;
     }
 
-    /** @param  array<string, mixed>  $draft */
+    /**
+     * Every string of the draft, one per line: what name and echo checks
+     * read. Not JSON — escaping would glue "\n" to the next word.
+     *
+     * @param  array<string, mixed>  $draft
+     */
     protected function draftText(array $draft): string
     {
-        return (string) json_encode($draft, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $strings = [];
+        array_walk_recursive($draft, function (mixed $value) use (&$strings): void {
+            if (is_string($value)) {
+                $strings[] = $value;
+            }
+        });
+
+        return implode("\n", $strings);
     }
 
     protected function isProviderFailure(?string $error): bool
     {
         return $error !== null
-            && (in_array($error, self::PROVIDER_ERRORS, true) || Str::startsWith($error, self::PROVIDER_HTTP_ERROR_PREFIX));
+            && (in_array($error, self::PROVIDER_ERRORS, true)
+                || Str::startsWith($error, [self::PROVIDER_HTTP_ERROR_PREFIX, self::UNEXPECTED_ERROR_PREFIX]));
     }
 
     /**
@@ -288,7 +325,7 @@ class AiEvalRunner
      *
      * @param  list<EvalVariant>  $variants
      */
-    protected function assertSetsExist(array $variants): void
+    public function assertSetsExist(array $variants): void
     {
         $current = $this->instructions->set();
 

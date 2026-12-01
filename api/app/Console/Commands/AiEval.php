@@ -66,6 +66,8 @@ class AiEval extends Command
             }
             $caseIds = $this->option('cases') === null ? [] : array_values(array_filter(array_map('trim', explode(',', (string) $this->option('cases')))));
 
+            $runner->assertSetsExist($variants);
+
             $school = $this->option('fresh') ? null : $builder->existing();
             if ($school === null) {
                 $this->info('Building the evaluation school…');
@@ -90,6 +92,7 @@ class AiEval extends Command
 
         $this->newLine();
         $this->info("Output: {$dir}");
+        $this->warn('clickup.md and key.json show which variant wrote each answer: share them only after the blind review.');
         $this->table(
             ['Variant', 'Calls', 'Errors', 'Skipped', 'Est. cost USD', 'Avg latency s'],
             collect($report->totals($results))->map(fn (array $t, string $label) => [

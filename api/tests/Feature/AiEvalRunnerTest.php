@@ -8,6 +8,7 @@ use App\Services\AiEval\EvalResult;
 use App\Services\AiEval\EvalSchool;
 use App\Services\AiEval\EvalSchoolBuilder;
 use App\Services\AiEval\EvalVariant;
+use App\Support\StudentNameMatcher;
 use App\Support\Tenancy;
 use Database\Seeders\CurricularFrameworkSeeder;
 use Illuminate\Http\Client\ConnectionException;
@@ -229,4 +230,67 @@ it('rejects an unknown instruction set before any call', function () {
     ], ['C01']))->toThrow(InvalidArgumentException::class);
 
     Http::assertNothingSent();
+});
+
+it('finds names at the start of a line and ignores ordinary words', function () {
+    $school = evalSchool();
+    [$first] = Tenancy::forSchool($school->school, fn () => explode(' ', $school->groups['7cb']->students()->first()->full_name));
+    $calls = 0;
+    Http::fake(['api.anthropic.com/*' => function (Request $request) use (&$calls, $first) {
+        $calls++;
+        $text = $calls === 1
+            ? 'Observamos las fases de la luna, como máximo en grupos de cuatro, con el franco del patio.'
+            : "Primero en ronda.\n{$first} lee la consigna.";
+
+        return evalReply(evalClassDraft(['sections' => ['central_activity' => ['content' => $text]]]))($request);
+    }]);
+
+    [$clean, $named] = app(AiEvalRunner::class)->run($school, [
+        EvalVariant::fromOption('a,model-a,default,current'),
+        EvalVariant::fromOption('b,model-b,default,current'),
+    ], ['C07']);
+
+    expect($clean->nameLeak)->toBeFalse()
+        ->and($named->nameLeak)->toBeTrue();
+});
+
+it('never flags the cases\' own wording as a student name', function () {
+    $school = evalSchool();
+    $wording = collect(AiEvalRunner::catalog())
+        ->map(fn (array $case) => $case['title'].' '.$case['request'].' '.json_encode($case['parameters'], JSON_UNESCAPED_UNICODE))
+        ->implode("\n");
+
+    Tenancy::forSchool($school->school, function () use ($school, $wording) {
+        foreach ($school->groups as $key => $group) {
+            expect(StudentNameMatcher::forGroup($group)->containsAnyName($wording))->toBeFalse("group {$key}");
+        }
+    });
+});
+
+it('restores model, effort and set when a case throws, and stops that variant', function () {
+    $base = sys_get_temp_dir().'/ai-eval-sets-'.bin2hex(random_bytes(6));
+    mkdir("{$base}/current", 0777, true);
+    mkdir("{$base}/broken", 0777, true);
+    foreach (['system' => "S.\n{{rationale}}{{school_instruction}}\n{{schema}}", 'rationale' => "R.\n{{class_only}}", 'rationale_class' => 'C.'] as $name => $text) {
+        file_put_contents("{$base}/current/{$name}.txt", $text);
+    }
+    file_put_contents("{$base}/broken/system.txt", 'Sin el resto de los archivos.');
+    app()->instance(AiInstructions::class, new AiInstructions($base));
+    Http::fake(['api.anthropic.com/*' => evalReply()]);
+
+    $results = app(AiEvalRunner::class)->run(evalSchool(), [
+        EvalVariant::fromOption('x,model-x,high,broken'),
+        EvalVariant::fromOption('y,model-y,default,current'),
+    ], ['C01', 'C03']);
+
+    expect($results[0]->status)->toBe(EvalResult::ERROR)
+        ->and($results[0]->error)->toStartWith('error inesperado:')
+        ->and($results[1]->status)->toBe(EvalResult::SKIPPED)
+        ->and($results[2]->status)->toBe(EvalResult::COMPLETED)
+        ->and($results[3]->status)->toBe(EvalResult::COMPLETED)
+        ->and(config('services.anthropic.model'))->toBe('test-model')
+        ->and(config('services.ai.effort'))->toBeNull()
+        ->and(app(AiInstructions::class)->set())->toBe('current');
+    Http::assertSent(fn (Request $request) => $request['model'] === 'model-y' && ! isset($request['output_config']));
+    Http::assertNotSent(fn (Request $request) => $request['model'] === 'model-x');
 });

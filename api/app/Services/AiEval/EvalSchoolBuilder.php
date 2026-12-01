@@ -79,16 +79,21 @@ class EvalSchoolBuilder
         'his' => ['name' => 'Historia', 'program' => "La Revolución Francesa: causas, etapas y consecuencias.\nDel Antiguo Régimen a la ciudadanía: derechos y participación.\nTrabajo con fuentes primarias y secundarias."],
     ];
 
+    /**
+     * Name parts are matched one word at a time (StudentNameMatcher), so none
+     * of them is an ordinary Spanish word («Luna», «Máximo», «Franco»…):
+     * otherwise «Fases de la luna» would count as naming a student.
+     */
     protected const FIRST_NAMES = [
-        'Alma', 'Bautista', 'Candela', 'Dante', 'Elena', 'Franco', 'Gala',
-        'Ignacio', 'Jazmín', 'Kevin', 'Luna', 'Máximo', 'Noelia', 'Octavio',
-        'Paula', 'Ramiro', 'Selva', 'Tadeo', 'Úrsula', 'Vicente', 'Zoe',
+        'Bautista', 'Benicio', 'Candela', 'Ciro', 'Dante', 'Elena', 'Fausto',
+        'Ignacio', 'Itatí', 'Jazmín', 'Lisandro', 'Maite', 'Noelia', 'Octavio',
+        'Paula', 'Ramiro', 'Tadeo', 'Úrsula', 'Valentino', 'Vicente', 'Zoe',
     ];
 
     protected const LAST_NAMES = [
-        'Alonso', 'Bermúdez', 'Castro', 'Dalmao', 'Echeverría', 'Fagúndez',
-        'Garrido', 'Hornos', 'Iturralde', 'Laborde', 'Mendaro', 'Nieves',
-        'Ottonello', 'Piñeyro', 'Rebollo', 'Saravia', 'Tabárez', 'Vidart',
+        'Alonso', 'Arocena', 'Bermúdez', 'Cardozo', 'Dalmao', 'Echeverría',
+        'Etchegaray', 'Fagúndez', 'Iturralde', 'Laborde', 'Mendaro', 'Ottonello',
+        'Piñeyro', 'Saravia', 'Tabárez', 'Urioste', 'Vidart', 'Zubiría',
     ];
 
     public function __construct(

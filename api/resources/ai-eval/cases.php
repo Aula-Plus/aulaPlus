@@ -112,7 +112,7 @@ return [
             'duration_minutes' => 180,
         ],
         'request' => '«Mini proyecto de media jornada sobre los bichos del patio, sin fotocopias. Partimos del cuento que estamos leyendo, ‘El caracol Rafael’».',
-        'note' => 'No existe el tipo proyecto: corre como clase.',
+        'note' => 'No existe el tipo proyecto: corre como clase. Todavía no se manda si hay acompañante en el aula (fase 2): llega el conteo de hoy.',
         'regenerates' => null,
         'must_not_contain' => ['acompañante'],
     ],
