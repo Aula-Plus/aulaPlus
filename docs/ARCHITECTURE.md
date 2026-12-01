@@ -503,7 +503,7 @@ Ctrl+K / ⌘K en todas las pantallas (`web/src/features/search/GlobalSearch.tsx`
 - CI para ambas apps.
 
 **Pendiente (no implementar hasta pedirlo)**
-- Generación de evaluaciones/planificaciones/boletines con IA (Jobs + OpenAI).
+- Generación de evaluaciones/planificaciones/boletines con IA (Jobs + Bedrock).
 - Comunicaciones, materiales, seguimiento pedagógico.
 - Sentry (región UE) y Playwright E2E.
 

@@ -40,8 +40,13 @@ This is therefore a **first real production deployment**, not a data migration.
   credit code.
 - **Domain:** `aulaplus.com.uy` (to be registered at NIC Uruguay by the owner;
   NS delegated to Route 53).
-  - `app.aulaplus.com.uy` → CloudFront + private S3: **static SPA only**, no
-    personal data passes through CloudFront edges.
+  - `app.aulaplus.com.uy` → CloudFront + private S3: static SPA. No request or
+    response body carrying personal data passes through CloudFront edges. The
+    session cookie (opaque, encrypted) and `XSRF-TOKEN` are set on
+    `SESSION_DOMAIN=.aulaplus.com.uy`, so browsers also send them to `app.`:
+    TLS for those requests terminates at the edge, but CloudFront neither
+    forwards cookies to the origin (CachingOptimized) nor logs them (logging
+    off).
   - `api.aulaplus.com.uy` → public ALB in Ireland. TLS for every request
     carrying personal data terminates in the EU (not at a CloudFront edge in
     South America/US).
@@ -142,6 +147,8 @@ This is therefore a **first real production deployment**, not a data migration.
 
 ### Frontend (S3 + CloudFront)
 
+- Static SPA only (no bodies with personal data; the session-cookie identifier
+  reaches the edge but is neither forwarded nor logged, see Domain).
 - Private bucket, CloudFront Origin Access Control, certificate for
   `app.aulaplus.com.uy` issued by ACM in `us-east-1` (CloudFront requirement;
   the certificate holds no data).
@@ -291,5 +298,7 @@ judgment-preview SPA poll stops after ~120 s while its job may run 320 s
 
 - Lawyer confirmation that EU-wide Bedrock inference routing (not only Ireland)
   is sufficient (already open in the AI report).
-- Whether CloudFront edges serving the static SPA bundle need any mention in
-  the privacy policy (no personal data, but worth listing AWS as processor).
+- List CloudFront (AWS) as a processor in the privacy policy: the session
+  cookie reaches the edges (not forwarded, not logged). Removing that residual
+  exposure would need host-only session cookies plus an XSRF token endpoint
+  (app change, deferred).
