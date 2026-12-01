@@ -23,16 +23,17 @@ RUN composer install \
 
 USER www-data
 
-# Runs migrations on boot, then starts php-fpm + nginx via the base image's
-# s6 supervisor. Isolation is off: it needs the cache_locks table to acquire
-# a lock, but that table doesn't exist until the migration that creates it
-# runs — a deadlock on a brand-new database. Fine to leave off at single-
-# instance scale; revisit if/when this runs as multiple replicas.
+# Starts php-fpm + nginx via the base image's s6 supervisor. AUTORUN keeps the
+# Laravel caches (config/route/view/event) warm on boot but never migrates:
+# web and worker containers start together and would race. Migrations run as a
+# one-off ECS task in each deploy (.github/workflows/deploy.yml).
+# Upload ceiling above the app's largest rule (materials: 20 MB).
 ENV AUTORUN_ENABLED=true \
-    AUTORUN_LARAVEL_MIGRATION=true \
-    AUTORUN_LARAVEL_MIGRATION_ISOLATION=false \
+    AUTORUN_LARAVEL_MIGRATION=false \
     AUTORUN_LARAVEL_STORAGE_LINK=false \
     PHP_OPCACHE_ENABLE=1 \
+    PHP_UPLOAD_MAX_FILE_SIZE=25M \
+    PHP_POST_MAX_SIZE=25M \
     SSL_MODE=off
 
 EXPOSE 8080
