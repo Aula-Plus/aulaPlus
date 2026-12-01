@@ -360,6 +360,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
         Route::post('/annual-plans', [AnnualPlanController::class, 'store'])
             ->middleware('group.writable');
         Route::get('/annual-plans/{annualPlan}', [AnnualPlanController::class, 'show'])->whereNumber('annualPlan');
+        Route::get('/annual-plans/{annualPlan}/accommodations', [AnnualPlanController::class, 'accommodations'])->whereNumber('annualPlan');
         Route::patch('/annual-plans/{annualPlan}', [AnnualPlanController::class, 'update'])
             ->middleware('group.writable')->whereNumber('annualPlan');
         Route::post('/annual-plans/{annualPlan}/units', [UnitController::class, 'store'])
