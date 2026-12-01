@@ -330,6 +330,55 @@ it('hides «A mano» from another teacher and another school', function () {
     $this->getJson("/api/v1/units/{$unit->id}/curricular-items")->assertNotFound();
 });
 
+it('gives the Programa anual «A mano» the same accommodations by type as the unit', function () {
+    [$school, , $teacher, $group, , $unit] = unitScreenSetup();
+    $plan = $unit->annualPlan;
+    $ana = Student::factory()->create(['school_id' => $school->id, 'full_name' => 'Ana Pérez']);
+    $beto = Student::factory()->create(['school_id' => $school->id, 'full_name' => 'Beto Ruiz']);
+    $group->students()->attach([$ana->id => ['school_year' => 2026], $beto->id => ['school_year' => 2026]]);
+
+    Accommodation::factory()->create(['student_id' => $ana->id, 'type' => 'Tiempo extendido', 'description' => 'Motivo sensible']);
+    Accommodation::factory()->create(['student_id' => $beto->id, 'type' => 'Tiempo extendido']);
+    $otherSubject = Subject::factory()->create(['school_id' => $school->id]);
+    $scoped = Accommodation::factory()->create(['student_id' => $beto->id, 'type' => 'Lectura en voz alta']);
+    $scoped->subjects()->attach($otherSubject->id);
+    // A student of another group never shows up.
+    $outsider = Student::factory()->create(['school_id' => $school->id]);
+    Accommodation::factory()->create(['student_id' => $outsider->id, 'type' => 'Consignas cortas']);
+
+    Sanctum::actingAs($teacher);
+    $response = $this->getJson("/api/v1/annual-plans/{$plan->id}/accommodations")
+        ->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.type', 'Tiempo extendido')
+        ->assertJsonPath('data.0.student_count', 2)
+        ->assertJsonPath('data.0.students.0.full_name', 'Ana Pérez');
+    expect($response->getContent())->not->toContain('Motivo sensible')
+        ->and($response->json('data'))->toEqual($this->getJson("/api/v1/units/{$unit->id}/accommodations")->json('data'));
+
+    foreach ([
+        User::factory()->forSchool($school)->psychopedagogue()->create(),
+        User::factory()->forSchool($school)->director()->create(),
+    ] as $reader) {
+        Sanctum::actingAs($reader);
+        $this->getJson("/api/v1/annual-plans/{$plan->id}/accommodations")->assertOk()->assertJsonCount(2, 'data');
+    }
+});
+
+it('hides the Programa anual «A mano» from another teacher and another school', function () {
+    [$school, , , , , $unit] = unitScreenSetup();
+    $plan = $unit->annualPlan;
+
+    Sanctum::actingAs(User::factory()->forSchool($school)->teacher()->create());
+    $this->getJson("/api/v1/annual-plans/{$plan->id}/accommodations")->assertForbidden();
+
+    Sanctum::actingAs(User::factory()->forSchool(School::factory()->create())->director()->create());
+    $this->getJson("/api/v1/annual-plans/{$plan->id}/accommodations")->assertNotFound();
+
+    auth()->forgetGuards();
+    $this->getJson("/api/v1/annual-plans/{$plan->id}/accommodations")->assertUnauthorized();
+});
+
 /**
  * Every write of the unit screen: «Guardar datos» (title and dates), the
  * planner, the objectives (written or picked from the catalog) and their

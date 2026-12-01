@@ -8,6 +8,7 @@ use App\Http\Requests\AnnualPlans\UpdateAnnualPlanRequest;
 use App\Models\AnnualPlan;
 use App\Models\CurricularFramework;
 use App\Services\AnnualPlans\AnnualPlanProgress;
+use App\Services\AnnualPlans\GroupAccommodationsByType;
 use App\Support\Tenancy;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -99,6 +100,20 @@ class AnnualPlanController extends Controller
         $this->authorize('view', $annualPlan);
 
         return response()->json(['data' => $this->detail($annualPlan, $request)]);
+    }
+
+    /**
+     * GET /annual-plans/{annualPlan}/accommodations — the «A mano» panel of
+     * the Programa anual (screen 12, PA-118, ClickUp 1dfd3mc4bg8): the same
+     * «Ajustes del grupo, por tipo» as the Unidad's panel, for the plan's
+     * group. Whoever can read the plan (AnnualPlanPolicy::view) gets only the
+     * accommodations they already see in each student file.
+     */
+    public function accommodations(Request $request, AnnualPlan $annualPlan, GroupAccommodationsByType $byType): JsonResponse
+    {
+        $this->authorize('view', $annualPlan);
+
+        return response()->json(['data' => $byType->for($annualPlan->group, $request->user())]);
     }
 
     public function update(UpdateAnnualPlanRequest $request, AnnualPlan $annualPlan): JsonResponse

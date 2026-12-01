@@ -194,6 +194,13 @@ function NewClassForm() {
   const targetGroupId = fromUnit ? plan?.group.id ?? null : Number(groupId) || null
   const canSubmit =
     !submitting && focus.trim() !== "" && targetGroupId !== null && (fromUnit ? unit !== null : subjectId !== "")
+  // PA-118 (ClickUp 1dfd3mc4bg8): with «Generar» off, say what is missing of
+  // the mandatory data, never the optional (unit, objectives, date…). From a
+  // unit, group and subject come fixed with it.
+  const missing = [
+    ...(fromUnit ? [] : [...(groupId === "" ? ["el grupo"] : []), ...(subjectId === "" ? ["la materia"] : [])]),
+    ...(focus.trim() === "" ? ["el tema"] : []),
+  ]
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
@@ -440,10 +447,21 @@ function NewClassForm() {
               {submitting ? "Pidiendo la propuesta…" : "Generar con la IA"}
             </Button>
           </div>
+          {!submitting && missing.length > 0 && (
+            <p className="text-muted-foreground" role="status">
+              Para generar falta indicar {joinSpanish(missing)}.
+            </p>
+          )}
         </div>
       </SectionCard>
     </form>
   )
+}
+
+/** «el grupo, la materia y el tema». */
+function joinSpanish(items: string[]): string {
+  if (items.length <= 1) return items.join("")
+  return `${items.slice(0, -1).join(", ")} y ${items[items.length - 1]}`
 }
 
 /** «Tus clases» (P14-ASI-05): open drafts and the teacher's classes. */

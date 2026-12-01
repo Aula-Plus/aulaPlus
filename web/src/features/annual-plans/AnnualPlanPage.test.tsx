@@ -8,6 +8,7 @@ import * as annualPlansApi from "./annualPlansApi"
 import type { AnnualPlanDetail } from "./annualPlansApi"
 import { givenLabel, overlappingUnits, unitSummary } from "./timeline"
 import { createPlanError } from "./planErrors"
+import * as resourcesApi from "@/features/resources/resourcesApi"
 
 vi.mock("./annualPlansApi", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./annualPlansApi")>()
@@ -20,8 +21,16 @@ vi.mock("./annualPlansApi", async (importOriginal) => {
     updateAnnualPlan: vi.fn(),
     updateClassObjectiveCoverage: vi.fn(),
     fetchClosableClasses: vi.fn(),
+    fetchAnnualPlanAccommodations: vi.fn(),
   }
 })
+
+vi.mock("@/features/resources/resourcesApi", () => ({
+  fetchGroupResources: vi.fn(),
+  setSchoolResourceAvailable: vi.fn(),
+  createGroupResource: vi.fn(),
+  deleteGroupResource: vi.fn(),
+}))
 
 function makePlan(overrides: Partial<AnnualPlanDetail> = {}): AnnualPlanDetail {
   return {
@@ -161,6 +170,58 @@ describe("AnnualPlanPage", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(annualPlansApi.fetchAnnualPlan).mockResolvedValue(makePlan())
+    vi.mocked(annualPlansApi.fetchAnnualPlanAccommodations).mockResolvedValue([
+      {
+        type: "Tiempo extendido",
+        category: null,
+        student_count: 2,
+        students: [
+          { id: 31, full_name: "Ana Pérez" },
+          { id: 32, full_name: "Beto Ruiz" },
+        ],
+      },
+    ])
+    vi.mocked(resourcesApi.fetchGroupResources).mockResolvedValue({
+      can_manage: true,
+      can_add_own: true,
+      school: [{ id: 4, name: "Huerta escolar", available: true }],
+      group: [],
+    })
+  })
+
+  it("opens «A mano» with the group's accommodations by type and its resources (PA-118)", async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    await screen.findByRole("heading", { name: "Matemática · 2°EMS-A" })
+    expect(screen.queryByRole("dialog", { name: "A mano" })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "A mano" }))
+    const panel = screen.getByRole("dialog", { name: "A mano" })
+    expect(annualPlansApi.fetchAnnualPlanAccommodations).toHaveBeenCalledWith(7)
+    expect(within(panel).getByText("Tiempo extendido")).toBeInTheDocument()
+    expect(within(panel).getByText("2 alumnos")).toBeInTheDocument()
+    expect(within(panel).queryByText("Ana Pérez")).not.toBeInTheDocument()
+    expect(await within(panel).findByRole("checkbox", { name: "Huerta escolar" })).toBeInTheDocument()
+    expect(resourcesApi.fetchGroupResources).toHaveBeenCalledWith(1)
+
+    await user.click(within(panel).getByRole("button", { name: "Ver el detalle por alumno" }))
+    expect(within(panel).getByText("Ana Pérez")).toBeInTheDocument()
+
+    await user.click(within(panel).getByRole("button", { name: "Cerrar «A mano»" }))
+    expect(screen.queryByRole("dialog", { name: "A mano" })).not.toBeInTheDocument()
+  })
+
+  it("opens «A mano» read-only for a reader and says when the accommodations fail to load", async () => {
+    vi.mocked(annualPlansApi.fetchAnnualPlan).mockResolvedValue(makePlan({ can_edit: false }))
+    vi.mocked(annualPlansApi.fetchAnnualPlanAccommodations).mockRejectedValue(new Error("boom"))
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(await screen.findByRole("button", { name: "A mano" }))
+    const panel = screen.getByRole("dialog", { name: "A mano" })
+    expect(within(panel).getByText("El contexto del grupo, para leer.")).toBeInTheDocument()
+    expect(await within(panel).findByText("No pudimos cargar los ajustes del grupo.")).toBeInTheDocument()
   })
 
   it("opens on Cronograma with the plan data and warns about overlapping units", async () => {

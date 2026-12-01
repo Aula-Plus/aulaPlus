@@ -5,19 +5,18 @@ namespace App\Http\Controllers;
 use App\Http\Requests\AnnualPlans\StoreUnitRequest;
 use App\Http\Requests\AnnualPlans\UpdateUnitPlannerRequest;
 use App\Http\Requests\AnnualPlans\UpdateUnitRequest;
-use App\Models\Accommodation;
 use App\Models\AnnualPlan;
 use App\Models\CurricularItem;
 use App\Models\Unit;
 use App\Models\UnitObjective;
 use App\Services\AnnualPlans\AnnualPlanProgress;
+use App\Services\AnnualPlans\GroupAccommodationsByType;
 use App\Services\SchoolYears\SchoolYearCalendar;
 use App\Services\Units\UnitCurriculum;
 use App\Services\Units\UnitPlanner;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Support\Collection;
 
 /**
  * Units of an annual plan (screen 12, «Unidades») and the unit screen itself
@@ -115,34 +114,11 @@ class UnitController extends Controller
      * the adjustment's name and category and the student's name — never its
      * description, barrier, origin report or diagnosis.
      */
-    public function accommodations(Request $request, Unit $unit): JsonResponse
+    public function accommodations(Request $request, Unit $unit, GroupAccommodationsByType $byType): JsonResponse
     {
         $this->authorize('view', $unit);
 
-        $group = $unit->annualPlan->group;
-        $students = $group?->students()->get(['students.id', 'students.full_name'])->keyBy('id') ?? collect();
-
-        $rows = Accommodation::query()
-            ->visibleTo($request->user())
-            ->effective()
-            ->whereIn('accommodations.student_id', $students->keys())
-            ->orderBy('accommodations.id')
-            ->get(['accommodations.id', 'accommodations.student_id', 'accommodations.type', 'accommodations.category'])
-            ->groupBy('type')
-            ->map(fn (Collection $byType, string $type): array => [
-                'type' => $type,
-                'category' => $byType->first()->category?->value,
-                'student_count' => $byType->pluck('student_id')->unique()->count(),
-                'students' => $byType->pluck('student_id')->unique()
-                    ->map(fn (int $id) => ['id' => $id, 'full_name' => $students->get($id)?->full_name])
-                    ->sortBy('full_name')
-                    ->values()->all(),
-            ])
-            ->sortBy('type')
-            ->values()
-            ->all();
-
-        return response()->json(['data' => $rows]);
+        return response()->json(['data' => $byType->for($unit->annualPlan->group, $request->user())]);
     }
 
     /**

@@ -1,4 +1,5 @@
 import { api } from "@/lib/api"
+import type { UnitAccommodationType } from "./unitApi"
 
 /**
  * Data layer for screen 12 of the living document — Programa anual
@@ -133,6 +134,12 @@ export async function fetchAnnualPlanOptions(): Promise<AnnualPlanOptions> {
 
 export async function fetchAnnualPlan(id: number): Promise<AnnualPlanDetail> {
   const { data } = await api.get<{ data: AnnualPlanDetail }>(`/api/v1/annual-plans/${id}`)
+  return data.data
+}
+
+/** «A mano» of the Programa anual (PA-118): the plan's group accommodations by type. */
+export async function fetchAnnualPlanAccommodations(id: number): Promise<UnitAccommodationType[]> {
+  const { data } = await api.get<{ data: UnitAccommodationType[] }>(`/api/v1/annual-plans/${id}/accommodations`)
   return data.data
 }
 
