@@ -4,6 +4,10 @@ data "aws_caller_identity" "current" {}
 # app shares AWS_BUCKET across them (api/config/filesystems.php).
 resource "aws_s3_bucket" "files" {
   bucket = "${var.name}-files-${data.aws_caller_identity.current.account_id}"
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "aws_s3_bucket_ownership_controls" "files" {

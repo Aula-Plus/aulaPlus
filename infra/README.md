@@ -23,3 +23,16 @@ terraform apply tfplan
   secret in `*.tf` or in GitHub.
 - First user (interactive, through ECS Exec):
   `aws ecs execute-command --cluster aulaplus-prod --task <web task id> --container web --interactive --command "php artisan app:create-user"`.
+
+## APP_KEY
+
+`ReportDocument` pages and `AuditLog.details` are stored with Laravel's
+`encrypted:array` cast, so losing or regenerating `APP_KEY` makes minors' data
+unreadable.
+
+- After the first apply, back the key up offline (the team password manager):
+  `aws ssm get-parameter --name /aulaplus/prod/APP_KEY --with-decryption --query Parameter.Value --output text`
+- Never let Terraform recreate it (`random_bytes.app_key` and the SSM parameter
+  have `prevent_destroy`).
+- Rotation goes through Laravel's `APP_PREVIOUS_KEYS` (old key listed there, new
+  one in `APP_KEY`), never by replacing the resource.

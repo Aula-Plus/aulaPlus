@@ -1,11 +1,19 @@
 resource "random_bytes" "app_key" {
   length = 32
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "aws_ssm_parameter" "app_key" {
   name  = "/${var.ssm_prefix}/APP_KEY"
   type  = "SecureString"
   value = "base64:${random_bytes.app_key.base64}"
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "aws_ecr_repository" "api" {
