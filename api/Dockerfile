@@ -27,10 +27,13 @@ USER www-data
 # Laravel caches (config/route/view/event) warm on boot but never migrates:
 # web and worker containers start together and would race. Migrations run as a
 # one-off ECS task in each deploy (.github/workflows/deploy.yml).
-# Upload ceiling above the app's largest rule (materials: 20 MB).
+# Upload ceiling above the app's largest rule (materials: 20 MB), in both PHP
+# and nginx. FPM children capped for the 1 GB task.
 ENV AUTORUN_ENABLED=true \
     AUTORUN_LARAVEL_MIGRATION=false \
     AUTORUN_LARAVEL_STORAGE_LINK=false \
+    NGINX_CLIENT_MAX_BODY_SIZE=25M \
+    PHP_FPM_PM_MAX_CHILDREN=10 \
     PHP_OPCACHE_ENABLE=1 \
     PHP_UPLOAD_MAX_FILE_SIZE=25M \
     PHP_POST_MAX_SIZE=25M \

@@ -11,6 +11,7 @@ use GuzzleHttp\Promise\Create;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 function clientCall(array $overrides = []): AiCall
 {
@@ -209,6 +210,7 @@ it('signs the bedrock request with sigv4 when using the task role', function () 
         $authorization = $request->header('Authorization')[0] ?? '';
 
         return $request->url() === 'https://bedrock-runtime.eu-west-1.amazonaws.com/model/eu.anthropic.claude-sonnet-5-5/invoke'
+            && ! str_contains($authorization, 'Bearer')
             && str_starts_with($authorization, 'AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/')
             && str_contains($authorization, '/eu-west-1/bedrock/aws4_request')
             && $request->hasHeader('X-Amz-Date')
@@ -231,10 +233,12 @@ it('never puts the role credentials in the result', function () {
 it('reports unreachable when the role credentials cannot be loaded', function () {
     useBedrockRole(fn () => Create::rejectionFor(new CredentialsException('no credentials')));
     Http::fake();
+    Log::spy();
 
     $result = app(AiClient::class)->send(clientCall());
 
     expect($result->outcome)->toBe(AiCallOutcome::Unreachable)
         ->and($result->text)->toBeNull();
     Http::assertNothingSent();
+    Log::shouldHaveReceived('warning')->once()->with('ai.credentials_unavailable', ['feature' => 'check', 'error' => CredentialsException::class]);
 });

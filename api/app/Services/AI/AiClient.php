@@ -96,7 +96,11 @@ class AiClient
         try {
             $response = $this->configure($request, $call)->post($url, $body);
             $result = $this->fromResponse($response, $provider, $model, $started);
-        } catch (ConnectionException|CredentialsException) {
+        } catch (ConnectionException) {
+            $result = new AiCallResult(AiCallOutcome::Unreachable, null, null, new AiUsage, $this->elapsedMs($started), $provider, $model);
+        } catch (CredentialsException $e) {
+            // Class name only: the message could carry credential material.
+            Log::warning('ai.credentials_unavailable', ['feature' => $call->feature, 'error' => $e::class]);
             $result = new AiCallResult(AiCallOutcome::Unreachable, null, null, new AiUsage, $this->elapsedMs($started), $provider, $model);
         }
 
