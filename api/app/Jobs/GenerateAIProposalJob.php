@@ -49,10 +49,18 @@ class GenerateAIProposalJob implements ShouldQueue
     /** Simple fixed backoff between HTTP retries, in milliseconds. */
     protected const RETRY_BACKOFF_MS = 1000;
 
-    /** Per-request HTTP timeout in seconds (spec §6). */
-    protected const HTTP_TIMEOUT_SECONDS = 60;
+    /**
+     * Per-request HTTP timeout in seconds. Output is not capped (only the
+     * model's ceiling, services.ai.max_output_tokens), so the budget is time.
+     */
+    protected const HTTP_TIMEOUT_SECONDS = 300;
 
-    protected const MAX_TOKENS = 4096;
+    /**
+     * Seconds: every HTTP attempt plus backoffs fits, and it stays below the
+     * queue's `retry_after` (1000, config/queue.php), so a slow call is never
+     * handed to a second worker and paid twice.
+     */
+    public int $timeout = 960;
 
     /** Cap on the «Datos usados» rows kept from a class draft. */
     protected const MAX_DATA_USED = 10;
@@ -79,7 +87,7 @@ class GenerateAIProposalJob implements ShouldQueue
                 feature: 'proposal.'.$this->proposal->type->value,
                 system: $this->systemPrompt($this->proposal->type),
                 userMessage: $this->userPrompt($context, $this->proposal->input_parameters ?? []),
-                maxTokens: self::MAX_TOKENS,
+                maxTokens: (int) config('services.ai.max_output_tokens'),
                 timeoutSeconds: self::HTTP_TIMEOUT_SECONDS,
                 attempts: self::MAX_HTTP_ATTEMPTS,
                 retryBackoffMs: self::RETRY_BACKOFF_MS,

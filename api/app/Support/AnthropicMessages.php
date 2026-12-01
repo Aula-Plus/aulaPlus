@@ -17,19 +17,19 @@ use Illuminate\Database\Eloquent\Model;
 final class AnthropicMessages
 {
     /**
-     * One attempt, no retries: the whole call (5 s + 70 s) fits in a job's
-     * `$timeout` of 80 s, below the queue's `retry_after` (90 s), so a slow
+     * One attempt, no retries: the whole call (5 s + 300 s) fits in a job's
+     * `$timeout` of 320 s, below the queue's `retry_after` (1000 s), so a slow
      * call is never handed to a second worker and paid twice (same budget as
      * InterpretReportDocument).
      */
     public const CONNECT_TIMEOUT_SECONDS = 5;
 
-    public const HTTP_TIMEOUT_SECONDS = 70;
+    public const HTTP_TIMEOUT_SECONDS = 300;
 
     public static function text(
         string $system,
         string $user,
-        int $maxTokens = 1024,
+        ?int $maxTokens = null,
         string $feature = 'other',
         ?Model $subject = null,
     ): ?string {
@@ -37,7 +37,7 @@ final class AnthropicMessages
             feature: $feature,
             system: $system,
             userMessage: $user,
-            maxTokens: $maxTokens,
+            maxTokens: $maxTokens ?? (int) config('services.ai.max_output_tokens'),
             timeoutSeconds: self::HTTP_TIMEOUT_SECONDS,
             attempts: 1,
             connectTimeoutSeconds: self::CONNECT_TIMEOUT_SECONDS,

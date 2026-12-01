@@ -169,3 +169,18 @@ it('keeps each school to its own usage records', function () {
     expect($count)->toBe(2)
         ->and(AiUsageRecord::withoutGlobalScopes()->count())->toBe(3);
 });
+
+it('records why the reply stopped', function () {
+    Http::fake(['api.anthropic.com/*' => Http::response([
+        'content' => [['type' => 'text', 'text' => 'hola']],
+        'stop_reason' => 'end_turn',
+        'usage' => ['input_tokens' => 10, 'output_tokens' => 2],
+    ], 200)]);
+    $proposal = usageProposal();
+
+    Tenancy::forSchool($proposal->school, fn () => app(AiClient::class)->send(new AiCall(
+        feature: 'proposal.unit', system: 's', userMessage: 'u', maxTokens: 100, timeoutSeconds: 10, subject: $proposal,
+    )));
+
+    expect(AiUsageRecord::withoutGlobalScopes()->sole()->stop_reason)->toBe('end_turn');
+});

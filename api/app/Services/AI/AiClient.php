@@ -183,6 +183,7 @@ class AiClient
                 'model' => $result->model,
                 'outcome' => $result->outcome,
                 'http_status' => $result->httpStatus,
+                'stop_reason' => $result->stopReason,
                 'input_tokens' => $result->usage->inputTokens,
                 'output_tokens' => $result->usage->outputTokens,
                 'cache_creation_input_tokens' => $result->usage->cacheCreationInputTokens,

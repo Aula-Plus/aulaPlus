@@ -41,8 +41,8 @@ class GenerateJudgmentStylePreviewJob implements ShouldQueue
     /** Never retried by the queue: a retry would call the AI again. */
     public int $tries = 1;
 
-    /** Seconds; above AnthropicMessages' budget (75), below the queue's `retry_after` (90). */
-    public int $timeout = 80;
+    /** Seconds; above AnthropicMessages' budget (305), below the queue's `retry_after` (1000). */
+    public int $timeout = 320;
 
     public bool $failOnTimeout = true;
 

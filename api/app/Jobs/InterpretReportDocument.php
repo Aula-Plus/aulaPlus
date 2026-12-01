@@ -39,7 +39,7 @@ use Throwable;
  *
  * Timing: one HTTP attempt and one queue attempt. The HTTP budget (connect +
  * response timeout) fits in $timeout, which stays below the queue's
- * `retry_after` (90 s, config/queue.php): a slow reading is never handed to a
+ * `retry_after` (1000 s, config/queue.php): a slow reading is never handed to a
  * second worker while the first is still waiting on the provider (that would
  * send the text twice and duplicate the proposals). A failed reading is
  * retried by psychopedagogy with «Volver a enviar», which reuses the reviewed
@@ -51,9 +51,7 @@ class InterpretReportDocument implements ShouldQueue
 
     public const CONNECT_TIMEOUT_SECONDS = 5;
 
-    public const HTTP_TIMEOUT_SECONDS = 70;
-
-    protected const MAX_TOKENS = 4096;
+    public const HTTP_TIMEOUT_SECONDS = 300;
 
     protected const MAX_PROPOSALS = 30;
 
@@ -66,8 +64,8 @@ class InterpretReportDocument implements ShouldQueue
     /** Never retried by the queue: a retry would send the text again. */
     public int $tries = 1;
 
-    /** Seconds; above the HTTP budget, below the queue's `retry_after` (90). */
-    public int $timeout = 80;
+    /** Seconds; above the HTTP budget, below the queue's `retry_after` (1000). */
+    public int $timeout = 320;
 
     public bool $failOnTimeout = true;
 
@@ -109,7 +107,7 @@ class InterpretReportDocument implements ShouldQueue
                 feature: 'report_interpretation',
                 system: $this->systemPrompt(),
                 userMessage: $this->userPrompt($pages, $subjects),
-                maxTokens: self::MAX_TOKENS,
+                maxTokens: (int) config('services.ai.max_output_tokens'),
                 timeoutSeconds: self::HTTP_TIMEOUT_SECONDS,
                 attempts: 1,
                 connectTimeoutSeconds: self::CONNECT_TIMEOUT_SECONDS,

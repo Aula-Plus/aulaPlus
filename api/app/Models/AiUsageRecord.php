@@ -24,6 +24,7 @@ class AiUsageRecord extends Model
         'model',
         'outcome',
         'http_status',
+        'stop_reason',
         'input_tokens',
         'output_tokens',
         'cache_creation_input_tokens',

@@ -272,3 +272,22 @@ it('completes the proposal when the usage record cannot be written', function ()
     expect($proposal->refresh()->status)->toBe(AIProposalStatus::Completed);
     Http::assertSentCount(1);
 });
+
+it('asks for the model output ceiling, not a fixed budget', function () use ($validUnit) {
+    Http::fake(['api.anthropic.com/*' => Http::response(anthropicText(json_encode($validUnit)), 200)]);
+
+    GenerateAIProposalJob::dispatchSync(pendingProposal());
+
+    Http::assertSent(fn ($request) => $request['max_tokens'] === 128000);
+});
+
+it('fits every HTTP attempt in the job timeout, below the queue retry_after', function () {
+    $job = new GenerateAIProposalJob(new AIProposal);
+    $constant = fn (string $name) => (new ReflectionClassConstant(GenerateAIProposalJob::class, $name))->getValue();
+    $attempts = $constant('MAX_HTTP_ATTEMPTS');
+    $budget = $attempts * $constant('HTTP_TIMEOUT_SECONDS') + intdiv(($attempts - 1) * $constant('RETRY_BACKOFF_MS'), 1000) + 1;
+
+    expect($budget)->toBeLessThan($job->timeout)
+        ->and($job->timeout)->toBeLessThan(config('queue.connections.database.retry_after'))
+        ->and($job->timeout)->toBeLessThan(config('queue.connections.redis.retry_after'));
+});

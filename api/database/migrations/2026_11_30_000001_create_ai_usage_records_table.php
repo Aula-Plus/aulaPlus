@@ -23,6 +23,7 @@ return new class extends Migration
             $table->string('model', 191)->nullable();
             $table->string('outcome', 16);
             $table->unsignedSmallInteger('http_status')->nullable();
+            $table->string('stop_reason', 32)->nullable();
             $table->unsignedInteger('input_tokens')->default(0);
             $table->unsignedInteger('output_tokens')->default(0);
             $table->unsignedInteger('cache_creation_input_tokens')->default(0);
