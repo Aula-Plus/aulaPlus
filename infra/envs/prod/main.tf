@@ -32,3 +32,34 @@ module "mail" {
   domain  = var.domain
   zone_id = aws_route53_zone.main.zone_id
 }
+
+module "backend" {
+  source                = "../../modules/backend"
+  name                  = local.name
+  ssm_prefix            = local.ssm_prefix
+  vpc_id                = module.network.vpc_id
+  vpc_cidr              = module.network.vpc_cidr
+  public_subnet_ids     = module.network.public_subnet_ids
+  alb_security_group_id = module.network.alb_security_group_id
+  app_security_group_id = module.network.app_security_group_id
+  zone_id               = aws_route53_zone.main.zone_id
+  api_domain            = local.api_domain
+  app_domain            = local.app_domain
+  cookie_domain         = ".${var.domain}"
+  db = {
+    host                   = module.database.host
+    port                   = module.database.port
+    name                   = module.database.name
+    username               = module.database.username
+    password_parameter_arn = module.database.password_parameter_arn
+  }
+  files_bucket = {
+    name = module.storage.bucket_name
+    arn  = module.storage.bucket_arn
+  }
+  ses_identity_arn      = module.mail.identity_arn
+  mail_from_address     = module.mail.from_address
+  bedrock_model         = var.bedrock_model
+  support_notify_emails = var.support_notify_emails
+  running               = var.running
+}
