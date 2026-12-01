@@ -86,3 +86,15 @@ module "ci" {
   frontend_bucket_arn = module.frontend.bucket_arn
   distribution_arn    = module.frontend.distribution_arn
 }
+
+module "observability" {
+  source                  = "../../modules/observability"
+  name                    = local.name
+  alert_email             = var.alert_email
+  monthly_budget_usd      = var.monthly_budget_usd
+  alb_arn_suffix          = module.backend.alb_arn_suffix
+  target_group_arn_suffix = module.backend.target_group_arn_suffix
+  cluster_name            = module.backend.cluster_name
+  worker_service_name     = module.backend.worker_service_name
+  db_instance_id          = module.database.instance_id
+}
