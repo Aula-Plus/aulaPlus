@@ -74,3 +74,15 @@ module "frontend" {
     aws.us_east_1 = aws.us_east_1
   }
 }
+
+module "ci" {
+  source              = "../../modules/ci"
+  name                = local.name
+  github_repository   = var.github_repository
+  ecr_repository_arn  = module.backend.ecr_repository_arn
+  cluster_arn         = module.backend.cluster_arn
+  task_family_prefix  = module.backend.task_family_prefix
+  pass_role_arns      = [module.backend.execution_role_arn, module.backend.task_role_arn]
+  frontend_bucket_arn = module.frontend.bucket_arn
+  distribution_arn    = module.frontend.distribution_arn
+}
