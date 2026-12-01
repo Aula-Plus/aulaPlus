@@ -9,6 +9,7 @@ use App\Services\SchoolYears\SchoolYearCalendar;
 use App\Support\Tenancy;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
@@ -48,6 +49,11 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        $trustedProxies = array_filter(array_map('trim', explode(',', (string) config('app.trusted_proxies'))));
+        if ($trustedProxies !== []) {
+            TrustProxies::at($trustedProxies);
+        }
+
         // A queue worker is a long-running process, so the Tenancy static
         // override survives from one job to the next. Reset it around every job:
         // each job must establish its own tenant (via Tenancy::forSchool()), and
