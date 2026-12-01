@@ -96,7 +96,7 @@ export function buildNavSections(
         // Screen 06 — Ajustes y PTP (ClickUp 1dfd3mc4bgc): psychopedagogy's
         // own inbox of every accommodation; nobody else enters (P06-DEC-07).
         ...(canOpenAccommodationsInbox(user)
-          ? [{ to: "/ajustes-y-ptp", label: "Ajustes y PTP", icon: ListChecks }]
+          ? [{ to: "/ajustes-y-ptp", label: "Ajustes y PTP/PEI", icon: ListChecks }]
           : []),
         // Screen 10 — Espacio de psicopedagogía (ClickUp 1dfd3mc4bge): the
         // team's own space; Dirección gets its limited view, no teacher enters.

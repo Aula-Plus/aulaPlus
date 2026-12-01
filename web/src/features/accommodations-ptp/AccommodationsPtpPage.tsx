@@ -5,6 +5,7 @@ import { Badge, type BadgeTone } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { NoticeScreen } from "@/components/NoticeScreen"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Label } from "@/components/ui/label"
 import { PageHeader } from "@/components/ui/page-header"
@@ -85,28 +86,19 @@ export function AccommodationsPtpPage() {
 }
 
 /**
- * P06-AJU-03 / P06-AJU-04, without what does not exist yet (the PTP): it
- * tells each role where it does see the accommodations and how to propose one
- * from the file (a teacher too since ClickUp 1dfd3mc55zu), not what it can't
- * do here.
+ * P06-AJU-03 / P06-AJU-04: the usual closed-door notice («Esta pantalla no
+ * está disponible para tu cuenta» + «Volver al inicio») with one line per role
+ * telling where it does see the accommodations (Eitán, 17/11), and how to
+ * propose one: the teacher too since 1dfd3mc55zu, as Eitán asked. The teacher's
+ * PTP/PEI line waits until the PTP/PEI exists.
  */
 function RoleNote({ director }: { director: boolean }) {
   return (
-    <div className="grid gap-6">
-      <PageHeader title="Ajustes y PTP" />
-      <SectionCard title="Esta bandeja es la mesa de trabajo de Psicopedagogía">
-        <p className="text-sm text-muted-foreground">
-          {director
-            ? "Los ajustes de cada alumno los ves completos en su ficha, con quién los confirmó y de dónde salieron. Para proponer un ajuste, usá «Proponer ajuste» en la ficha: tu propuesta le llega a Psicopedagogía acá y como seguimiento vinculado."
-            : "Los ajustes de tus alumnos los ves en la ficha de cada uno (los de tu materia y los generales) y, en el perfil del grupo, agregados por tipo. Para proponer un ajuste, usá «Proponer ajuste» en la ficha del alumno: tu propuesta le llega a Psicopedagogía y, hasta que la confirme, la ven solo vos y Psicopedagogía."}
-        </p>
-        <div className="mt-4">
-          <Button asChild>
-            <Link to="/">Volver al inicio</Link>
-          </Button>
-        </div>
-      </SectionCard>
-    </div>
+    <NoticeScreen title="Esta pantalla no está disponible para tu cuenta">
+      {director
+        ? "Los ajustes de cada alumno los ves completos en su ficha. Para proponer uno, usá «Proponer ajuste» en la ficha."
+        : "Los ajustes de tus alumnos los ves en la ficha de cada uno y, agregados por tipo, en el perfil del grupo. Para proponer uno, usá «Proponer ajuste» en la ficha."}
+    </NoticeScreen>
   )
 }
 
@@ -122,7 +114,7 @@ function AccommodationsPtpScreen() {
   return (
     <div className="grid gap-6">
       <PageHeader
-        title="Ajustes y PTP"
+        title="Ajustes y PTP/PEI"
         description="Todos los ajustes razonables del colegio, en un solo lugar."
       >
         <Button type="button" onClick={() => setPickingStudent(true)}>
@@ -131,7 +123,7 @@ function AccommodationsPtpScreen() {
         </Button>
       </PageHeader>
 
-      <div role="tablist" aria-label="Solapas de Ajustes y PTP" className="flex flex-wrap gap-2">
+      <div role="tablist" aria-label="Solapas de Ajustes y PTP/PEI" className="flex flex-wrap gap-2">
         {(Object.keys(tabLabels) as Tab[]).map((key) => (
           <button
             key={key}
@@ -509,9 +501,8 @@ function InboxRow({
 
   const meta = [
     describeAccommodationScope(row),
-    row.barriers.length > 0
-      ? `Barrera: ${row.barriers.map((barrier) => barrier.description).join(", ")}`
-      : "Sin barrera indicada",
+    // Without a linked barrier nothing is said (Eitán, 17/11).
+    row.barriers.length > 0 ? `Barrera: ${row.barriers.map((barrier) => barrier.description).join(", ")}` : null,
     row.origin ? `Origen: ${row.origin}` : null,
     row.confirmed_by_name ? `Confirmó ${row.confirmed_by_name}` : null,
     row.inbox_status === "inactive" && row.deactivated_on

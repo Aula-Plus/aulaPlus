@@ -97,6 +97,9 @@ describe("AccommodationsPtpPage", () => {
 
     expect(await screen.findByText("Lucía Pereyra — 2°EMS-A · Tiempo extendido 25%")).toBeInTheDocument()
     expect(screen.getByText(/Barrera: lectura de textos largos/)).toBeInTheDocument()
+    // Without a linked barrier nothing is said.
+    expect(screen.queryByText(/Sin barrera/)).not.toBeInTheDocument()
+    expect(screen.getByRole("heading", { level: 1, name: "Ajustes y PTP/PEI" })).toBeInTheDocument()
     expect(screen.getByText(/Confirmó Laura Ferrando/)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Dar de baja" })).toBeInTheDocument()
     // A direction proposal is reviewed right here.
@@ -197,13 +200,22 @@ describe("AccommodationsPtpPage", () => {
   })
 
   it.each([
-    ["teacher", /en la ficha de cada uno/],
-    ["director", /usá «Proponer ajuste» en la ficha/],
-  ] as const)("shows %s where they see accommodations, without loading the inbox", (role, text) => {
+    [
+      "teacher",
+      "Los ajustes de tus alumnos los ves en la ficha de cada uno y, agregados por tipo, en el perfil del grupo. Para proponer uno, usá «Proponer ajuste» en la ficha.",
+    ],
+    [
+      "director",
+      "Los ajustes de cada alumno los ves completos en su ficha. Para proponer uno, usá «Proponer ajuste» en la ficha.",
+    ],
+  ] as const)("shows %s the usual notice with where they see accommodations, without loading the inbox", (role, text) => {
     const fetchInbox = vi.spyOn(ptpApi, "fetchAccommodationInbox")
 
     renderPage(role)
 
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Esta pantalla no está disponible para tu cuenta" }),
+    ).toBeInTheDocument()
     expect(screen.getByText(text)).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Volver al inicio" })).toHaveAttribute("href", "/")
     expect(fetchInbox).not.toHaveBeenCalled()
