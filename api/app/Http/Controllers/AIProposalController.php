@@ -33,7 +33,8 @@ class AIProposalController extends Controller
     {
         abort_unless(AiProvider::isConfigured(), Response::HTTP_SERVICE_UNAVAILABLE, AiProvider::UNAVAILABLE);
 
-        $referenceId = $request->input('parameters.reference_proposal_id');
+        $parameters = $request->parameters();
+        $referenceId = $parameters['reference_proposal_id'] ?? null;
 
         $proposal = AIProposal::create([
             'group_id' => $group->id,
@@ -44,7 +45,7 @@ class AIProposalController extends Controller
                 $request->user()->id,
             ),
             'type' => $request->input('type'),
-            'input_parameters' => $request->input('parameters'),
+            'input_parameters' => $parameters,
             'status' => AIProposalStatus::Pending,
         ]);
 
