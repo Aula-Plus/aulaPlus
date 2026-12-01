@@ -5,8 +5,10 @@ namespace App\Providers;
 use App\Contracts\StatusChangeNotifier;
 use App\Listeners\LogLoginUsageEvent;
 use App\Notifications\LogNotifier;
+use App\Services\AI\BedrockRequestSigner;
 use App\Services\SchoolYears\SchoolYearCalendar;
 use App\Support\Tenancy;
+use Aws\Credentials\CredentialProvider;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Middleware\TrustProxies;
@@ -42,6 +44,12 @@ class AppServiceProvider extends ServiceProvider
 
         // Screen 26: the last closed year is read once per request (or job).
         $this->app->scoped(SchoolYearCalendar::class);
+
+        // Bedrock with BEDROCK_AUTH=iam: the SDK's default chain resolves the
+        // ECS task role (or a local AWS profile), memoized and auto-refreshed.
+        $this->app->singleton(BedrockRequestSigner::class, fn () => new BedrockRequestSigner(
+            CredentialProvider::memoize(CredentialProvider::defaultProvider()),
+        ));
     }
 
     /**

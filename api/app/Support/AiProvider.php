@@ -28,6 +28,10 @@ final class AiProvider
 
     public const BEDROCK = 'bedrock';
 
+    public const AUTH_API_KEY = 'api_key';
+
+    public const AUTH_IAM = 'iam';
+
     public static function provider(): string
     {
         return (string) config('services.ai.provider', self::ANTHROPIC);
@@ -44,13 +48,33 @@ final class AiProvider
         return filled($model) ? (string) $model : null;
     }
 
+    /** How Bedrock requests are authenticated (`BEDROCK_AUTH`). */
+    public static function bedrockAuth(): string
+    {
+        return (string) config('services.bedrock.auth', self::AUTH_API_KEY);
+    }
+
     public static function isConfigured(): bool
     {
         return match (self::provider()) {
             self::ANTHROPIC => filled(config('services.anthropic.key')) && self::model() !== null,
-            self::BEDROCK => filled(config('services.bedrock.api_key'))
+            self::BEDROCK => self::hasBedrockCredentials()
                 && self::isEuRegion(config('services.bedrock.region'))
                 && self::isEuProfile(self::model()),
+            default => false,
+        };
+    }
+
+    /**
+     * An API key must be present in `api_key` mode; in `iam` mode the AWS SDK
+     * finds the role's credentials at call time. Any other mode is a typo and
+     * means "not configured".
+     */
+    private static function hasBedrockCredentials(): bool
+    {
+        return match (self::bedrockAuth()) {
+            self::AUTH_API_KEY => filled(config('services.bedrock.api_key')),
+            self::AUTH_IAM => true,
             default => false,
         };
     }

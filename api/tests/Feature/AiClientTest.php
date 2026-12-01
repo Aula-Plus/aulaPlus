@@ -3,6 +3,11 @@
 use App\Enums\AiCallOutcome;
 use App\Services\AI\AiCall;
 use App\Services\AI\AiClient;
+use App\Services\AI\BedrockRequestSigner;
+use Aws\Credentials\CredentialProvider;
+use Aws\Credentials\Credentials;
+use Aws\Exception\CredentialsException;
+use GuzzleHttp\Promise\Create;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -177,3 +182,59 @@ it('drops the text of a reply that did not finish', function (string $stopReason
         ->and($result->text)->toBeNull()
         ->and($result->stopReason)->toBe($stopReason);
 })->with(['max_tokens', 'refusal']);
+
+function useBedrockRole(?Closure $credentials = null): void
+{
+    config([
+        'services.ai.provider' => 'bedrock',
+        'services.bedrock.auth' => 'iam',
+        'services.bedrock.api_key' => null,
+        'services.bedrock.region' => 'eu-west-1',
+        'services.bedrock.model' => 'eu.anthropic.claude-sonnet-5-5',
+    ]);
+    app()->instance(BedrockRequestSigner::class, new BedrockRequestSigner(
+        $credentials ?? CredentialProvider::fromCredentials(new Credentials('AKIDEXAMPLE', 'test-secret', 'test-session-token')),
+    ));
+}
+
+it('signs the bedrock request with sigv4 when using the task role', function () {
+    useBedrockRole();
+    Http::fake(['bedrock-runtime.eu-west-1.amazonaws.com/*' => Http::response(messagesReply(), 200)]);
+
+    $result = app(AiClient::class)->send(clientCall());
+
+    expect($result->ok())->toBeTrue()->and($result->provider)->toBe('bedrock');
+
+    Http::assertSent(function (Request $request) {
+        $authorization = $request->header('Authorization')[0] ?? '';
+
+        return $request->url() === 'https://bedrock-runtime.eu-west-1.amazonaws.com/model/eu.anthropic.claude-sonnet-5-5/invoke'
+            && str_starts_with($authorization, 'AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/')
+            && str_contains($authorization, '/eu-west-1/bedrock/aws4_request')
+            && $request->hasHeader('X-Amz-Date')
+            && $request->hasHeader('X-Amz-Security-Token', 'test-session-token')
+            && $request['anthropic_version'] === 'bedrock-2023-05-31';
+    });
+});
+
+it('never puts the role credentials in the result', function () {
+    useBedrockRole();
+    Http::fake(['bedrock-runtime.eu-west-1.amazonaws.com/*' => Http::response(['message' => 'denied'], 403)]);
+
+    $result = app(AiClient::class)->send(clientCall());
+
+    expect($result->httpStatus)->toBe(403)
+        ->and(str_contains(serialize($result), 'test-secret'))->toBeFalse()
+        ->and(str_contains(serialize($result), 'test-session-token'))->toBeFalse();
+});
+
+it('reports unreachable when the role credentials cannot be loaded', function () {
+    useBedrockRole(fn () => Create::rejectionFor(new CredentialsException('no credentials')));
+    Http::fake();
+
+    $result = app(AiClient::class)->send(clientCall());
+
+    expect($result->outcome)->toBe(AiCallOutcome::Unreachable)
+        ->and($result->text)->toBeNull();
+    Http::assertNothingSent();
+});
