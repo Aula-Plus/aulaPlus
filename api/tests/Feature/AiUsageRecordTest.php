@@ -3,6 +3,7 @@
 use App\Enums\AiCallOutcome;
 use App\Enums\AIProposalStatus;
 use App\Enums\AIProposalType;
+use App\Jobs\GenerateAIProposalJob;
 use App\Models\AIProposal;
 use App\Models\AiUsageRecord;
 use App\Models\Group;
@@ -11,8 +12,10 @@ use App\Models\User;
 use App\Services\AI\AiCall;
 use App\Services\AI\AiCallResult;
 use App\Services\AI\AiClient;
+use App\Services\AI\AiInstructions;
 use App\Services\AI\AiPricing;
 use App\Services\AI\AiUsage;
+use App\Support\AnthropicMessages;
 use App\Support\Tenancy;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\DB;
@@ -183,4 +186,30 @@ it('records why the reply stopped', function () {
     )));
 
     expect(AiUsageRecord::withoutGlobalScopes()->sole()->stop_reason)->toBe('end_turn');
+});
+
+it('records the instruction version of a proposal call', function () {
+    Http::fake(['api.anthropic.com/*' => Http::response([
+        'content' => [['type' => 'text', 'text' => json_encode([
+            'name' => 'Fracciones', 'suggested_position' => 1, 'suggested_start_date' => '2026-03-01',
+            'suggested_end_date' => '2026-04-01', 'suggested_curricular_items' => [], 'sessions' => [],
+        ])]],
+        'usage' => ['input_tokens' => 10, 'output_tokens' => 2],
+    ], 200)]);
+    $proposal = usageProposal();
+
+    GenerateAIProposalJob::dispatchSync($proposal);
+
+    $version = AiUsageRecord::withoutGlobalScopes()->sole()->prompt_version;
+    expect($version)->toBe(app(AiInstructions::class)->version())
+        ->and($version)->toHaveLength(12);
+});
+
+it('records no version for calls without one', function () {
+    Http::fake(['api.anthropic.com/*' => Http::response(['content' => [['type' => 'text', 'text' => 'ok']]], 200)]);
+    $proposal = usageProposal();
+
+    Tenancy::forSchool($proposal->school, fn () => AnthropicMessages::text('system', 'user', subject: $proposal));
+
+    expect(AiUsageRecord::withoutGlobalScopes()->sole()->prompt_version)->toBeNull();
 });

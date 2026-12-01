@@ -177,6 +177,7 @@ class AiClient
             DB::transaction(fn () => AiUsageRecord::query()->create([
                 'school_id' => $call->subject->getAttribute('school_id'),
                 'feature' => $call->feature,
+                'prompt_version' => $call->promptVersion,
                 'subject_type' => $call->subject->getMorphClass(),
                 'subject_id' => $call->subject->getKey(),
                 'provider' => $result->provider,

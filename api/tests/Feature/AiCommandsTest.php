@@ -91,10 +91,10 @@ it('summarises usage per model and feature', function () {
 
     $this->artisan('app:ai-usage', ['--days' => 7])
         ->expectsTable(
-            ['Provider', 'Model', 'Feature', 'Calls', 'Errors', 'Input tokens', 'Output tokens', 'Est. cost USD', 'Avg latency ms'],
+            ['Provider', 'Model', 'Feature', 'Version', 'Calls', 'Errors', 'Input tokens', 'Output tokens', 'Est. cost USD', 'Avg latency ms'],
             [
-                ['bedrock', 'eu.anthropic.claude-sonnet-5-5', 'proposal.class_session', 2, 0, 2000, 400, '0.0088', 1000],
-                ['bedrock', 'eu.anthropic.claude-sonnet-5-5', 'report_interpretation', 1, 1, 0, 0, '—', 1000],
+                ['bedrock', 'eu.anthropic.claude-sonnet-5-5', 'proposal.class_session', '—', 2, 0, 2000, 400, '0.0088', 1000],
+                ['bedrock', 'eu.anthropic.claude-sonnet-5-5', 'report_interpretation', '—', 1, 1, 0, 0, '—', 1000],
             ],
         )
         ->doesntExpectOutputToContain('proposal.unit')
@@ -104,5 +104,21 @@ it('summarises usage per model and feature', function () {
 it('says so when there are no AI calls', function () {
     $this->artisan('app:ai-usage', ['--days' => 3])
         ->expectsOutput('No AI calls in the last 3 days.')
+        ->assertExitCode(0);
+});
+
+it('summarises usage per instruction version', function () {
+    $school = School::factory()->create();
+    usageRow($school, ['feature' => 'proposal.class_session', 'prompt_version' => 'aaaaaaaaaaaa', 'input_tokens' => 100]);
+    usageRow($school, ['feature' => 'proposal.class_session', 'prompt_version' => 'bbbbbbbbbbbb', 'input_tokens' => 300]);
+
+    $this->artisan('app:ai-usage', ['--days' => 7])
+        ->expectsTable(
+            ['Provider', 'Model', 'Feature', 'Version', 'Calls', 'Errors', 'Input tokens', 'Output tokens', 'Est. cost USD', 'Avg latency ms'],
+            [
+                ['bedrock', 'eu.anthropic.claude-sonnet-5-5', 'proposal.class_session', 'aaaaaaaaaaaa', 1, 0, 100, 0, '—', 1000],
+                ['bedrock', 'eu.anthropic.claude-sonnet-5-5', 'proposal.class_session', 'bbbbbbbbbbbb', 1, 0, 300, 0, '—', 1000],
+            ],
+        )
         ->assertExitCode(0);
 });

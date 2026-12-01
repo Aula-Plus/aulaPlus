@@ -93,6 +93,7 @@ class GenerateAIProposalJob implements ShouldQueue
                 attempts: self::MAX_HTTP_ATTEMPTS,
                 retryBackoffMs: self::RETRY_BACKOFF_MS,
                 subject: $this->proposal,
+                promptVersion: $this->instructions()->version(),
             ));
 
             if ($result->outcome === AiCallOutcome::NotConfigured) {

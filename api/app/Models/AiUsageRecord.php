@@ -18,6 +18,7 @@ class AiUsageRecord extends Model
     protected $fillable = [
         'school_id',
         'feature',
+        'prompt_version',
         'subject_type',
         'subject_id',
         'provider',
