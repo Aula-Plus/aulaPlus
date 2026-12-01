@@ -8,3 +8,8 @@ locals {
 resource "aws_route53_zone" "main" {
   name = var.domain
 }
+
+module "network" {
+  source = "../../modules/network"
+  name   = local.name
+}
