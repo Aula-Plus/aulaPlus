@@ -8,6 +8,7 @@ use App\Enums\JudgmentStylePreviewStatus;
 use App\Jobs\GenerateAIProposalJob;
 use App\Jobs\GenerateJudgmentStylePreviewJob;
 use App\Models\AIProposal;
+use App\Models\AiUsageRecord;
 use App\Models\EducationLevel;
 use App\Models\Group;
 use App\Models\JudgmentStylePreview;
@@ -475,4 +476,30 @@ it('marks «Ver ejemplo» as failed when the job dies, so it never stays pending
 
     Sanctum::actingAs(User::factory()->forSchool($school)->director()->create());
     $this->getJson("/api/v1/judgment-style-previews/{$preview->id}")->assertOk()->assertJsonPath('data.error', true);
+});
+
+it('writes «Ver ejemplo» through bedrock and leaves a usage record', function () {
+    config([
+        'services.ai.provider' => 'bedrock',
+        'services.bedrock.api_key' => 'bedrock-test-key',
+        'services.bedrock.region' => 'eu-west-1',
+        'services.bedrock.model' => 'eu.anthropic.claude-sonnet-5-5',
+    ]);
+    $school = School::factory()->create();
+    $group = Group::factory()->create(['school_id' => $school->id]);
+    $subject = leadGroup($group, User::factory()->forSchool($school)->teacher()->create());
+    $preview = Tenancy::forSchool($school, fn () => JudgmentStylePreview::query()->create([
+        'group_id' => $group->id, 'subject_id' => $subject->id, 'status' => JudgmentStylePreviewStatus::Pending,
+    ]));
+    Http::fake(['bedrock-runtime.eu-west-1.amazonaws.com/*' => Http::response(['content' => [['type' => 'text', 'text' => '{"draft": "ALUMNO_1 avanzó."}']]])]);
+
+    (new GenerateJudgmentStylePreviewJob($preview))->handle(app(SchoolAIInstructions::class));
+
+    expect($preview->refresh()->status)->toBe(JudgmentStylePreviewStatus::Completed);
+    Http::assertNotSent(fn (HttpRequest $request) => str_contains($request->url(), 'api.anthropic.com'));
+
+    $record = AiUsageRecord::withoutGlobalScopes()->sole();
+    expect($record->feature)->toBe('judgment_style_preview')
+        ->and($record->subject_id)->toBe($preview->id)
+        ->and($record->school_id)->toBe($school->id);
 });

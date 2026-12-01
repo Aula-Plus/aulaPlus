@@ -7,6 +7,7 @@ use App\Jobs\ExtractReportDocumentText;
 use App\Jobs\InterpretReportDocument;
 use App\Models\Accommodation;
 use App\Models\AccommodationProposal;
+use App\Models\AiUsageRecord;
 use App\Models\Group;
 use App\Models\ReportDocument;
 use App\Models\School;
@@ -828,4 +829,61 @@ it('drops the queued jobs of a report deleted before they ran', function () {
 
     Http::assertNothingSent();
     expect(ReportDocument::count())->toBe(0);
+});
+
+function useBedrockForReports(): void
+{
+    config([
+        'services.ai.provider' => 'bedrock',
+        'services.bedrock.api_key' => 'bedrock-test-key',
+        'services.bedrock.region' => 'eu-west-1',
+        'services.bedrock.model' => 'eu.anthropic.claude-sonnet-5-5',
+    ]);
+}
+
+it('interprets through bedrock when bedrock is the provider', function () {
+    useBedrockForReports();
+    Http::fake(['bedrock-runtime.eu-west-1.amazonaws.com/*' => Http::response(anthropicProposals([
+        ['type' => 'Lectura en voz alta', 'category' => 'access', 'description' => 'Leerle las consignas.', 'focus_area' => 'lectura', 'basis' => 'explicit', 'page' => 1, 'fragment' => 'lee con dificultad textos largos'],
+    ]), 200)]);
+    Sanctum::actingAs($this->psycho);
+    $report = ($this->readyReport)();
+
+    $this->postJson("/api/v1/reports/{$report->id}/confirm-send")
+        ->assertOk()
+        ->assertJsonPath('data.status', 'proposed');
+
+    expect($report->fresh()->proposals)->toHaveCount(1);
+    Http::assertNotSent(fn ($request) => str_contains($request->url(), 'api.anthropic.com'));
+});
+
+it('sends a report only once when bedrock fails', function () {
+    useBedrockForReports();
+    $calls = 0;
+    Http::fake(['bedrock-runtime.eu-west-1.amazonaws.com/*' => function () use (&$calls) {
+        $calls++;
+
+        return Http::response(['message' => 'unavailable'], 503);
+    }]);
+    Sanctum::actingAs($this->psycho);
+    $report = ($this->readyReport)();
+
+    $this->postJson("/api/v1/reports/{$report->id}/confirm-send")->assertOk()->assertJsonPath('data.status', 'error');
+
+    expect($calls)->toBe(1)
+        ->and($report->fresh()->error_message)->toBe('AI provider returned HTTP 503.');
+});
+
+it('leaves a usage record for the report', function () {
+    Http::fake(['api.anthropic.com/*' => Http::response(anthropicProposals([]), 200)]);
+    Sanctum::actingAs($this->psycho);
+    $report = ($this->readyReport)();
+
+    $this->postJson("/api/v1/reports/{$report->id}/confirm-send")->assertOk();
+
+    $records = AiUsageRecord::withoutGlobalScopes()->get();
+    expect($records)->toHaveCount(1)
+        ->and($records->first()->feature)->toBe('report_interpretation')
+        ->and($records->first()->subject_id)->toBe($report->id)
+        ->and($records->first()->school_id)->toBe($this->school->id);
 });

@@ -3,11 +3,14 @@
 namespace App\Jobs;
 
 use App\Actions\AI\BuildProposalContext;
+use App\Enums\AiCallOutcome;
 use App\Enums\AIProposalStatus;
 use App\Enums\AIProposalType;
 use App\Enums\ClassSection;
 use App\Enums\JourneyStep;
 use App\Models\AIProposal;
+use App\Services\AI\AiCall;
+use App\Services\AI\AiClient;
 use App\Services\AIInstructions\SchoolAIInstructions;
 use App\Support\AiProvider;
 use App\Support\Tenancy;
@@ -15,14 +18,12 @@ use App\Support\UsageJourney;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
-use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Generates an AIProposal draft by calling Anthropic's Messages API
+ * Generates an AIProposal draft by calling the AI provider through AiClient
  * (docs/prompts/05-asistente-ia-docente.md §1, §5, §6). Always runs on the
  * queue — never synchronously in the request.
  *
@@ -42,30 +43,35 @@ class GenerateAIProposalJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    /** Anthropic Messages API endpoint. */
-    protected const ENDPOINT = 'https://api.anthropic.com/v1/messages';
-
-    protected const ANTHROPIC_VERSION = '2023-06-01';
-
     /** Total HTTP attempts (1 initial + up to 2 retries) for network/timeout. */
     protected const MAX_HTTP_ATTEMPTS = 3;
 
     /** Simple fixed backoff between HTTP retries, in milliseconds. */
     protected const RETRY_BACKOFF_MS = 1000;
 
-    /** Per-request HTTP timeout in seconds (spec §6). */
-    protected const HTTP_TIMEOUT_SECONDS = 60;
+    /**
+     * Per-request HTTP timeout in seconds. Output is not capped (only the
+     * model's ceiling, services.ai.max_output_tokens), so the budget is time.
+     */
+    protected const HTTP_TIMEOUT_SECONDS = 300;
 
-    protected const MAX_TOKENS = 4096;
+    /**
+     * Seconds: every HTTP attempt plus backoffs fits, and it stays below the
+     * queue's `retry_after` (1000, config/queue.php), so a slow call is never
+     * handed to a second worker and paid twice.
+     */
+    public int $timeout = 960;
 
     /** Cap on the «Datos usados» rows kept from a class draft. */
     protected const MAX_DATA_USED = 10;
 
     public function __construct(public AIProposal $proposal) {}
 
-    public function handle(BuildProposalContext $buildContext): void
+    public function handle(BuildProposalContext $buildContext, ?AiClient $client = null): void
     {
-        Tenancy::forSchool($this->proposal->school, function () use ($buildContext): void {
+        $client ??= app(AiClient::class);
+
+        Tenancy::forSchool($this->proposal->school, function () use ($buildContext, $client): void {
             // Queued before the provider was removed (or dispatched directly):
             // record the error without calling the API.
             if (! AiProvider::isConfigured()) {
@@ -77,36 +83,36 @@ class GenerateAIProposalJob implements ShouldQueue
             $context = $buildContext($this->proposal);
             $this->proposal->update(['context_sent' => $context]);
 
-            try {
-                $response = Http::withHeaders([
-                    'x-api-key' => (string) config('services.anthropic.key'),
-                    'anthropic-version' => self::ANTHROPIC_VERSION,
-                    'content-type' => 'application/json',
-                ])
-                    ->timeout(self::HTTP_TIMEOUT_SECONDS)
-                    ->retry(self::MAX_HTTP_ATTEMPTS, self::RETRY_BACKOFF_MS, throw: false)
-                    ->post(self::ENDPOINT, [
-                        'model' => config('services.anthropic.model'),
-                        'max_tokens' => self::MAX_TOKENS,
-                        'system' => $this->systemPrompt($this->proposal->type),
-                        'messages' => [[
-                            'role' => 'user',
-                            'content' => $this->userPrompt($context, $this->proposal->input_parameters ?? []),
-                        ]],
-                    ]);
-            } catch (ConnectionException $e) {
+            $result = $client->send(new AiCall(
+                feature: 'proposal.'.$this->proposal->type->value,
+                system: $this->systemPrompt($this->proposal->type),
+                userMessage: $this->userPrompt($context, $this->proposal->input_parameters ?? []),
+                maxTokens: (int) config('services.ai.max_output_tokens'),
+                timeoutSeconds: self::HTTP_TIMEOUT_SECONDS,
+                attempts: self::MAX_HTTP_ATTEMPTS,
+                retryBackoffMs: self::RETRY_BACKOFF_MS,
+                subject: $this->proposal,
+            ));
+
+            if ($result->outcome === AiCallOutcome::NotConfigured) {
+                $this->markError(AiProvider::NOT_CONFIGURED, 'not_configured');
+
+                return;
+            }
+
+            if ($result->outcome === AiCallOutcome::Unreachable) {
                 $this->markError('Could not reach the AI provider after retries.', 'provider_unreachable');
 
                 return;
             }
 
-            if ($response->failed()) {
-                $this->markError("AI provider returned HTTP {$response->status()}.", 'provider_error');
+            if ($result->outcome === AiCallOutcome::HttpError) {
+                $this->markError("AI provider returned HTTP {$result->httpStatus}.", 'provider_error');
 
                 return;
             }
 
-            $parsed = $this->parse($response->json('content.0.text'), $this->proposal->type);
+            $parsed = $this->parse($result->text, $this->proposal->type);
 
             if ($parsed === null) {
                 $this->markError('AI response was not valid JSON matching the expected schema.', 'invalid_response');

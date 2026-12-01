@@ -41,8 +41,8 @@ class GenerateJudgmentStylePreviewJob implements ShouldQueue
     /** Never retried by the queue: a retry would call the AI again. */
     public int $tries = 1;
 
-    /** Seconds; above AnthropicMessages' budget (75), below the queue's `retry_after` (90). */
-    public int $timeout = 80;
+    /** Seconds; above AnthropicMessages' budget (305), below the queue's `retry_after` (1000). */
+    public int $timeout = 320;
 
     public bool $failOnTimeout = true;
 
@@ -61,7 +61,7 @@ class GenerateJudgmentStylePreviewJob implements ShouldQueue
             $system = $instructions->promptText(AIRequestType::Judgment, $instructions->settingsFor(AIRequestType::Judgment, $group))
                 ."\n\n".'Respondé ÚNICAMENTE con un objeto JSON válido, sin texto adicional: {"draft": string}';
 
-            $text = AnthropicMessages::text($system, $this->userPrompt());
+            $text = AnthropicMessages::text($system, $this->userPrompt(), feature: 'judgment_style_preview', subject: $this->preview);
             $draft = $this->parse($text);
 
             if ($draft === null) {
