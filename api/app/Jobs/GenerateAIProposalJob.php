@@ -269,7 +269,10 @@ class GenerateAIProposalJob implements ShouldQueue
         $regenerate = array_values(array_intersect(ClassSection::values(), (array) ($parameters['regenerate_sections'] ?? [])));
         $reference = $regenerate === [] || ! isset($parameters['reference_proposal_id'])
             ? null
-            : AIProposal::query()->find($parameters['reference_proposal_id'])?->raw_response;
+            : AIProposal::query()
+                ->where('group_id', $this->proposal->group_id)
+                ->where('requested_by_id', $this->proposal->requested_by_id)
+                ->find($parameters['reference_proposal_id'])?->raw_response;
 
         $sections = [];
         foreach (ClassSection::cases() as $section) {

@@ -60,7 +60,7 @@ class BuildProposalContext
             // «Lo que recibe la IA» (ClickUp 86e3jpzdr): the group's confirmed
             // accommodations as pedagogical actions with their subjects.
             'accommodation_input' => (new BuildAccommodationInput)($group, $inScope),
-            'target_student' => $this->targetStudent($parameters, $inScope),
+            'target_student' => $this->targetStudent($proposal, $parameters, $inScope),
             'reference_example' => $this->referenceExample($proposal),
         ];
 
@@ -426,15 +426,18 @@ class BuildProposalContext
      * @param  Closure(HasMany<Accommodation, Student>): void  $inScope
      * @return array<string, mixed>|null
      */
-    protected function targetStudent(array $parameters, Closure $inScope): ?array
+    protected function targetStudent(AIProposal $proposal, array $parameters, Closure $inScope): ?array
     {
         $studentId = $parameters['student_id'] ?? null;
 
-        if ($studentId === null) {
+        // Only an individualised annual plan targets one student, and only a
+        // student of the proposal's own group (defence in depth over the
+        // request's validation).
+        if ($studentId === null || $proposal->type !== AIProposalType::AnnualPlan) {
             return null;
         }
 
-        $student = Student::query()
+        $student = $proposal->group->students()
             ->with(['accommodations' => $inScope])
             ->find($studentId);
 
@@ -472,8 +475,12 @@ class BuildProposalContext
             return null;
         }
 
-        // Tenant scope keeps this within the same school; no cross-tenant read.
-        $reference = AIProposal::query()->find($referenceId);
+        // Only an earlier proposal of the same requester and group (on top of
+        // the tenant scope and the request's validation).
+        $reference = AIProposal::query()
+            ->where('group_id', $proposal->group_id)
+            ->where('requested_by_id', $proposal->requested_by_id)
+            ->find($referenceId);
 
         if ($reference === null || $reference->raw_response === null) {
             return null;
