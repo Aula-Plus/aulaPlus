@@ -97,7 +97,7 @@ it('sends the number next to the level only as data, when the school shows it', 
         ->assertJsonPath('rubric_scales.0.levels.0.numeric_grade', null);
 });
 
-it('offers the rubric axis to a Primaria group before any level is loaded, and never outside Primaria', function () {
+it('offers the rubric axis to a Primaria group before any level is loaded', function () {
     ['teacher' => $teacher, 'group' => $group, 'students' => $students] = rubricScenario();
     Sanctum::actingAs($teacher);
     $this->getJson("/api/v1/students/{$students[0]->id}/performance-timeline")->assertOk()
@@ -105,7 +105,9 @@ it('offers the rubric axis to a Primaria group before any level is loaded, and n
         ->assertJsonPath('rubric_results', []);
     $this->getJson("/api/v1/groups/{$group->id}/performance-timeline")->assertOk()
         ->assertJsonCount(1, 'rubric_scales');
+});
 
+it('never offers the rubric axis outside Primaria', function () {
     ['teacher' => $secondaryTeacher, 'group' => $secondary, 'assessment' => $test, 'students' => $secondaryStudents] = rubricScenario('lower_secondary');
     AssessmentResult::factory()->for($test)->for($secondaryStudents[0])->create(['score' => 7]);
     Sanctum::actingAs($secondaryTeacher);

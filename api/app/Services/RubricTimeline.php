@@ -39,7 +39,7 @@ class RubricTimeline
     public function scalesPayload(School $school, Collection $usedScaleIds, Collection $groups): array
     {
         $ids = $usedScaleIds
-            ->merge($groups->flatMap(fn (Group $group) => $this->scales->primaryScalesForGroup($group)->modelKeys()))
+            ->merge($groups->flatMap(fn (Group $group) => $this->scales->primaryScalesForGroup($group)->pluck('id')))
             ->map(fn ($id) => (int) $id)
             ->unique()
             ->values();

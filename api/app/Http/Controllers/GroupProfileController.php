@@ -7,10 +7,10 @@ use App\Enums\AuditAction;
 use App\Http\Requests\GroupPerformanceTimelineRequest;
 use App\Models\Accommodation;
 use App\Models\Assessment;
+use App\Models\AssessmentResult;
 use App\Models\AuditLog;
 use App\Models\Barrier;
 use App\Models\CalendarEvent;
-use App\Models\AssessmentResult;
 use App\Models\Group;
 use App\Models\School;
 use App\Models\Student;
@@ -19,6 +19,7 @@ use App\Services\RubricTimeline;
 use App\Services\StudentGradeAccess;
 use App\Support\SchoolTime;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
@@ -166,7 +167,7 @@ class GroupProfileController extends Controller
      * The group's level results the viewer may see, joined with their
      * assessment and level.
      *
-     * @return \Illuminate\Database\Eloquent\Builder<AssessmentResult>
+     * @return Builder<AssessmentResult>
      */
     protected function levelResults(Group $group, GradeAccessRule $gradeRule)
     {
