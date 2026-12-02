@@ -5,7 +5,6 @@ import { Badge, type BadgeTone } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { NoticeScreen } from "@/components/NoticeScreen"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Label } from "@/components/ui/label"
 import { PageHeader } from "@/components/ui/page-header"
@@ -20,6 +19,7 @@ import { ProposalItem } from "@/features/tracking/AccommodationProposalsSection"
 import { describeAccommodationScope } from "@/features/tracking/accommodationScope"
 import * as trackingApi from "@/features/tracking/trackingApi"
 import { isDirector, isPsychopedagogue } from "@/lib/permissions"
+import { NoAccessPage } from "@/pages/NoAccessPage"
 import { getCurrentSchoolYear } from "@/lib/schoolYear"
 import { formatShortDate } from "@/lib/utils"
 import {
@@ -94,11 +94,11 @@ export function AccommodationsPtpPage() {
  */
 function RoleNote({ director }: { director: boolean }) {
   return (
-    <NoticeScreen title="Esta pantalla no está disponible para tu cuenta">
+    <NoAccessPage>
       {director
         ? "Los ajustes de cada alumno los ves completos en su ficha. Para proponer uno, usá «Proponer ajuste» en la ficha."
         : "Los ajustes de tus alumnos los ves en la ficha de cada uno y, agregados por tipo, en el perfil del grupo. Para proponer uno, usá «Proponer ajuste» en la ficha."}
-    </NoticeScreen>
+    </NoAccessPage>
   )
 }
 

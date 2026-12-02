@@ -80,8 +80,10 @@ describe("AccommodationsPtpPage", () => {
           confirmed_by_name: null,
           barriers: [],
         }),
+        // In force without a linked barrier: its line says nothing about one.
+        row({ id: 3, type: "Usar calculadora", origin: null, confirmed_by_name: null, barriers: [] }),
       ],
-      meta: { current_page: 1, last_page: 1, total: 2 },
+      meta: { current_page: 1, last_page: 1, total: 3 },
       report_proposals: [
         {
           report_id: 4,
@@ -98,10 +100,12 @@ describe("AccommodationsPtpPage", () => {
     expect(await screen.findByText("Lucía Pereyra — 2°EMS-A · Tiempo extendido 25%")).toBeInTheDocument()
     expect(screen.getByText(/Barrera: lectura de textos largos/)).toBeInTheDocument()
     // Without a linked barrier nothing is said.
+    expect(await screen.findByText("Lucía Pereyra — 2°EMS-A · Usar calculadora")).toBeInTheDocument()
+    expect(screen.getAllByText(/Barrera:/)).toHaveLength(1)
     expect(screen.queryByText(/Sin barrera/)).not.toBeInTheDocument()
     expect(screen.getByRole("heading", { level: 1, name: "Ajustes y PTP/PEI" })).toBeInTheDocument()
     expect(screen.getByText(/Confirmó Laura Ferrando/)).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Dar de baja" })).toBeInTheDocument()
+    expect(screen.getAllByRole("button", { name: "Dar de baja" })).toHaveLength(2)
     // A direction proposal is reviewed right here.
     expect(screen.getByText(/Propuesta de Dirección por Adriana Ruiz/)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Confirmar" })).toBeInTheDocument()

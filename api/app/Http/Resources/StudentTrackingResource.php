@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Enums\Role;
 use App\Models\Accommodation;
+use App\Models\Barrier;
 use App\Models\Student;
 use App\Models\TherapeuticCompanion;
 use App\Models\User;
@@ -11,6 +12,7 @@ use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
 /**
@@ -77,6 +79,11 @@ class StudentTrackingResource extends JsonResource
 
         $accommodations = $this->visibleAccommodations(collect($this->resource['accommodations']), $user);
         $barriers = collect($this->resource['barriers']);
+        // Each accommodation names the student's active barriers it is linked
+        // to (ClickUp 1dfd3mc4bgc, Eitán 17/11: wherever an accommodation is
+        // shown, a linked barrier is marked). Only barriers the viewer already
+        // gets in `support_chips.barriers`, so nobody sees more than before.
+        $barrierLinks = $this->barrierLinks($accommodations, $barriers);
         $openAlerts = EloquentCollection::make($this->resource['alerts']);
         $alerts = $openAlerts
             ->filter(fn ($alert) => $alert->isVisibleTo($user))
@@ -99,9 +106,13 @@ class StudentTrackingResource extends JsonResource
                 $canViewClinicalProfile,
                 // «Propuesta de …» / «Confirmó …» names in one query each,
                 // not one per row.
-                fn () => AccommodationResource::collection(
-                    EloquentCollection::make($accommodations)->load(['proposedBy', 'reviewedBy'])
-                )
+                fn () => EloquentCollection::make($accommodations)
+                    ->load(['proposedBy', 'reviewedBy'])
+                    ->map(fn (Accommodation $accommodation): array => [
+                        ...(new AccommodationResource($accommodation))->resolve($request),
+                        'barriers' => $barrierLinks->get($accommodation->id, []),
+                    ])
+                    ->values()
             ),
             'accommodations_count' => $accommodations->count(),
             'barriers' => $this->when(
@@ -117,7 +128,12 @@ class StudentTrackingResource extends JsonResource
             // applies in their class, never the clinical record behind it (the
             // full `accommodations`/`barriers` above stay gated).
             'support_chips' => [
-                'accommodations' => AccommodationSupportChipResource::collection($accommodations),
+                'accommodations' => $accommodations
+                    ->map(fn (Accommodation $accommodation): array => [
+                        ...(new AccommodationSupportChipResource($accommodation))->resolve($request),
+                        'barriers' => $barrierLinks->get($accommodation->id, []),
+                    ])
+                    ->values(),
                 'barriers' => $barriers
                     ->map(fn ($b) => ['id' => $b->id, 'label' => $b->description])->values(),
             ],
@@ -174,6 +190,35 @@ class StudentTrackingResource extends JsonResource
                 'days' => $companion->days,
                 'role' => $companion->role,
             ])->values()->all();
+    }
+
+    /**
+     * Accommodation id => the active barriers linked to it, as {id, label}
+     * (one pivot query for the whole list). Inactive barriers are left out:
+     * they are not in the barrier list this viewer gets either.
+     *
+     * @param  Collection<int, Accommodation>  $accommodations
+     * @param  Collection<int, Barrier>  $barriers
+     * @return Collection<int, list<array{id: int, label: string}>>
+     */
+    protected function barrierLinks(Collection $accommodations, Collection $barriers): Collection
+    {
+        if ($accommodations->isEmpty() || $barriers->isEmpty()) {
+            return collect();
+        }
+
+        $labels = $barriers->mapWithKeys(fn ($barrier): array => [$barrier->id => $barrier->description]);
+
+        return DB::table('barrier_accommodation')
+            ->whereIn('accommodation_id', $accommodations->pluck('id')->all())
+            ->whereIn('barrier_id', $labels->keys()->all())
+            ->orderBy('barrier_id')
+            ->get(['accommodation_id', 'barrier_id'])
+            ->groupBy('accommodation_id')
+            ->map(fn (Collection $rows): array => $rows
+                ->map(fn ($row): array => ['id' => (int) $row->barrier_id, 'label' => $labels[$row->barrier_id]])
+                ->values()
+                ->all());
     }
 
     /**
