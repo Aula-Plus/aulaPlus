@@ -192,3 +192,47 @@ it('counts the level results per subject so «Desempeño por materia» never say
         ->assertJsonPath('data.by_subject.0.assessment_count', 0)
         ->assertJsonPath('data.by_subject.0.scale_level_count', 1);
 });
+
+it('does not carry last year\'s Primaria levels into a student promoted to 7.°', function () {
+    ['school' => $school, 'group' => $primary, 'assessment' => $oldTest, 'students' => $students] = rubricScenario();
+    $student = $students[0];
+    $lastYear = now()->year - 1;
+    $primary->update(['school_year' => $lastYear]);
+    $oldTest->update(['administered_at' => now()->subYear()->startOfYear()->addMonths(3)]);
+    $student->groups()->updateExistingPivot($primary->id, ['school_year' => $lastYear]);
+    AssessmentResult::factory()->for($oldTest)->for($student)
+        ->create(['score' => null, 'official_scale_level_id' => rubricScale()->levels[0]->id]);
+
+    $secondary = Group::factory()->atLevel('lower_secondary')->create(['school_id' => $school->id]);
+    $secondaryTeacher = User::factory()->forSchool($school)->teacher()->create();
+    $subject = leadGroup($secondary, $secondaryTeacher);
+    $student->groups()->attach($secondary, ['school_year' => now()->year]);
+    $test = Assessment::factory()->create([
+        'group_id' => $secondary->id, 'teacher_id' => $secondaryTeacher->id, 'subject_id' => $subject->id,
+        'administered_at' => now()->startOfYear()->addMonths(3),
+    ]);
+    AssessmentResult::factory()->for($test)->for($student)->create(['score' => 8]);
+
+    Sanctum::actingAs(User::factory()->forSchool($school)->psychopedagogue()->create());
+    $from = now()->startOfYear()->toDateString();
+    $to = now()->endOfYear()->toDateString();
+
+    // This year's chart opens on «Nota de 1 a 10»: no rubric axis is offered.
+    $this->getJson("/api/v1/students/{$student->id}/performance-timeline?from={$from}&to={$to}")->assertOk()
+        ->assertJsonPath('rubric_scales', [])
+        ->assertJsonPath('rubric_results', [])
+        ->assertJsonCount(1, 'results');
+
+    // Last year's window still reads its levels on the rubric axis.
+    $this->getJson("/api/v1/students/{$student->id}/performance-timeline?from={$lastYear}-01-01&to={$lastYear}-12-31")->assertOk()
+        ->assertJsonCount(1, 'rubric_scales')
+        ->assertJsonCount(1, 'rubric_results');
+
+    // «Desempeño por materia» stays (decision 2A): no current-year level, and
+    // no empty row for the old Primaria subject.
+    $bySubject = $this->getJson("/api/v1/students/{$student->id}/tracking")->assertOk()->json('data.by_subject');
+    expect($bySubject)->toHaveCount(1)
+        ->and($bySubject[0]['subject_id'])->toBe($subject->id)
+        ->and($bySubject[0]['assessment_count'])->toBe(1)
+        ->and($bySubject[0]['scale_level_count'])->toBe(0);
+});

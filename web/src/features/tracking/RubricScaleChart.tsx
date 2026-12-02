@@ -116,7 +116,7 @@ export function RubricScaleChart({
             type="number"
             scale="time"
             domain={[min, max]}
-            tickFormatter={(value: number) => formatShortDate(new Date(value).toISOString())}
+            tickFormatter={(value: number) => formatShortDate(new Date(value).toISOString().slice(0, 10))}
             tick={{ fontSize: 12 }}
           />
           <YAxis

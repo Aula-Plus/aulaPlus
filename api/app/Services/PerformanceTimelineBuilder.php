@@ -59,7 +59,13 @@ class PerformanceTimelineBuilder
             'rubric_results' => $this->rubricResults($student, $user, $from, $to, $subjectId),
             'rubric_scales' => $this->rubric->scalesPayload(
                 School::query()->findOrFail($student->school_id),
-                $this->levelResults($student, $user)->distinct()->pluck('official_scale_levels.official_scale_id'),
+                // Only the scales used inside the chart's window: levels from
+                // another year never switch the axis of this one.
+                $this->levelResults($student, $user)
+                    ->when($from, fn (Builder $q) => $q->whereDate('assessments.administered_at', '>=', $from))
+                    ->when($to, fn (Builder $q) => $q->whereDate('assessments.administered_at', '<=', $to))
+                    ->distinct()
+                    ->pluck('official_scale_levels.official_scale_id'),
                 $this->rubric->groupsOf($student),
             ),
             'marks' => $this->marks($student, $user, $from, $to),

@@ -6,6 +6,7 @@ use App\Models\Group;
 use App\Models\OfficialScale;
 use App\Models\School;
 use App\Models\Student;
+use App\Support\SchoolTime;
 use Illuminate\Support\Collection;
 
 /**
@@ -73,12 +74,18 @@ class RubricTimeline
     }
 
     /**
-     * The groups a student is in, for {@see self::scalesPayload()}.
+     * The groups a student is in THIS school year, for
+     * {@see self::scalesPayload()}: a student promoted from Primaria to 7.°
+     * is not offered (nor opened on) the rubric axis because of last year's
+     * group.
      *
      * @return Collection<int, Group>
      */
     public function groupsOf(Student $student): Collection
     {
-        return $student->groups()->with('educationLevel')->get();
+        return $student->groups()
+            ->wherePivot('school_year', SchoolTime::today()->year)
+            ->with('educationLevel')
+            ->get();
     }
 }
