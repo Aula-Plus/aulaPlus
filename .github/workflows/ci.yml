@@ -1,14 +1,17 @@
 name: CI
 
 on:
+  # main gets its CI through deploy.yml (reusable call), so it is not listed in push.
   push:
-    branches: [main, develop]
+    branches: [develop]
   pull_request:
     branches: [main, develop]
+  workflow_call:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A run on main is part of a deploy: never cancel it midway.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   api:
@@ -81,3 +84,21 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  infra:
+    name: Infra · Terraform (fmt + validate)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+
+      - name: Format
+        run: terraform fmt -check -recursive infra
+
+      - name: Validate bootstrap
+        run: terraform -chdir=infra/bootstrap init -backend=false -input=false && terraform -chdir=infra/bootstrap validate
+
+      - name: Validate prod
+        run: terraform -chdir=infra/envs/prod init -backend=false -input=false && terraform -chdir=infra/envs/prod validate

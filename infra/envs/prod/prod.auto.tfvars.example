@@ -1,0 +1,6 @@
+# Copy to prod.auto.tfvars (gitignored) and fill in.
+alert_email           = "alertas@example.com"
+support_notify_emails = ""
+bedrock_model         = ""
+running               = false
+monthly_budget_usd    = 150

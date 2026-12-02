@@ -70,6 +70,10 @@ return [
     ],
 
     'bedrock' => [
+        // How requests are authenticated: 'api_key' (bearer Bedrock API key,
+        // local development) or 'iam' (SigV4 with the environment's AWS
+        // credentials — the ECS task role in production, no stored key).
+        'auth' => env('BEDROCK_AUTH', 'api_key'),
         'api_key' => env('BEDROCK_API_KEY'),
         'region' => env('BEDROCK_REGION', 'eu-west-1'),
         'model' => env('BEDROCK_MODEL'),

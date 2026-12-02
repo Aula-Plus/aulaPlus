@@ -23,18 +23,18 @@ todavía** — se prioriza una base técnica correcta sobre velocidad.
 |---|---|
 | Frontend | React 19 + Vite + TypeScript + Tailwind v4 + shadcn/ui (SPA, sin SSR) |
 | Backend | Laravel 13 (PHP 8.3+) como API REST/JSON — único backend con acceso a la DB |
-| Base de datos | PostgreSQL (proveedor externo en deploy — por env, nunca hardcodeado) |
+| Base de datos | PostgreSQL (Amazon RDS en eu-west-1; por env, nunca hardcodeado) |
 | Auth | Laravel Sanctum (SPA vía cookies) — auth real por persona |
 | Roles | Spatie laravel-permission (`teacher`, `director`, `psychopedagogue`) |
 | Validación backend | Form Requests (autoridad real) |
 | Validación frontend | Zod + react-hook-form (solo UX) |
-| Storage | Laravel Storage driver S3-compatible (R2) — discos privados + URLs firmadas |
-| IA (futuro) | HTTP Client → OpenAI en Jobs + Queues; API key solo en backend |
+| Storage | Amazon S3 privado (eu-west-1) — discos privados + URLs firmadas de 5 min; credenciales por rol IAM |
+| IA | Claude en Amazon Bedrock con perfiles de inferencia `eu.*` (Jobs + Queues); autenticación por rol IAM en producción |
 | Tests backend | Pest |
 | Tests frontend | Vitest + Testing Library |
 | E2E (futuro) | Playwright (login, crear evaluación, ver reporte) |
 | CI | GitHub Actions: lint + typecheck + tests por PR |
-| Hosting | Front: Vercel/Netlify · Back: Railway/Render/Laravel Cloud · DB: managed PG |
+| Hosting | AWS eu-west-1: front en CloudFront + S3; API en ECS Fargate + ALB; worker y scheduler en ECS; infra en Terraform (`infra/`) |
 | Local dev | Laravel Sail (Docker) para el backend |
 
 ## Estructura del repo
@@ -503,10 +503,9 @@ Ctrl+K / ⌘K en todas las pantallas (`web/src/features/search/GlobalSearch.tsx`
 - CI para ambas apps.
 
 **Pendiente (no implementar hasta pedirlo)**
-- Generación de evaluaciones/planificaciones/boletines con IA (Jobs + OpenAI).
+- Generación de evaluaciones/planificaciones/boletines con IA (Jobs + Bedrock).
 - Comunicaciones, materiales, seguimiento pedagógico.
-- Storage R2 + URLs firmadas (config lista en `.env`, sin uso todavía).
-- Sentry, Playwright E2E.
+- Sentry (región UE) y Playwright E2E.
 
 ## Glosario de dominio (código ↔ producto)
 
