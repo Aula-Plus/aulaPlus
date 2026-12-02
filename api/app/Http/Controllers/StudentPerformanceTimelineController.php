@@ -39,6 +39,11 @@ class StudentPerformanceTimelineController extends Controller
             // Plain arrays (not the default `data`-wrapped collection): the
             // spec's response is { "results": [...], "marks": [...] }.
             'results' => StudentAssessmentResultResource::collection($timeline['results'])->resolve($request),
+            // «Escala de rúbrica» (PA-088, ClickUp 1dfd3mc6exj): the level
+            // results and the scales whose levels make the axis (empty
+            // outside Primaria).
+            'rubric_results' => $timeline['rubric_results'],
+            'rubric_scales' => $timeline['rubric_scales'],
             'marks' => $timeline['marks'],
         ]);
     }

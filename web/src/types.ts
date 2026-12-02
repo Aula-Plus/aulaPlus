@@ -518,8 +518,42 @@ export type PerformanceMark =
   | (PerformanceMarkBase & { type: "barrier_registered"; barrier_id: number })
   | (PerformanceMarkBase & { type: "calendar_event"; calendar_event_id: number; title: string })
 
+/**
+ * One level of an official scale on the «Escala de rúbrica» axis (PA-088,
+ * ClickUp 1dfd3mc6exj). `position` 1 = highest. `numeric_grade` is the
+ * school's equivalence, only when the school shows the number: data next to
+ * the level, never where a point goes.
+ */
+export interface RubricScaleLevel {
+  id: number
+  name: string
+  position: number
+  numeric_grade: number | null
+}
+
+export interface RubricScale {
+  id: number
+  name: string
+  levels: RubricScaleLevel[]
+}
+
+/** A student's result recorded as a scale level. */
+export interface RubricResultPoint {
+  assessment_id: number
+  assessment_type: AssessmentType
+  administered_at: string
+  scale_id: number
+  scale_level_id: number
+  /** The number shown next to the level, when the school shows one. */
+  numeric_grade: number | null
+}
+
 export interface StudentPerformanceTimeline {
   results: PerformanceResultPoint[]
+  /** Level results («Escala de rúbrica»); absent in older payloads. */
+  rubric_results?: RubricResultPoint[]
+  /** The scales of the rubric axis; empty outside Primaria. */
+  rubric_scales?: RubricScale[]
   marks: PerformanceMark[]
 }
 
@@ -712,8 +746,23 @@ export type GroupPerformanceMark =
       title: string
     })
 
+/**
+ * The group's rubric reading: levels are never averaged, so each assessment
+ * gives one point per level reached, with how many students reached it.
+ */
+export interface GroupRubricResultPoint {
+  assessment_id: number
+  assessment_type: AssessmentType
+  administered_at: string
+  scale_id: number
+  scale_level_id: number
+  students_count: number
+}
+
 export interface GroupPerformanceTimeline {
   results: GroupPerformanceResultPoint[]
+  rubric_results?: GroupRubricResultPoint[]
+  rubric_scales?: RubricScale[]
   marks: GroupPerformanceMark[]
 }
 
@@ -895,6 +944,12 @@ export interface SubjectStat {
   subject_name: string
   average: number
   assessment_count: number
+  /**
+   * Results recorded as a scale level (Primaria), never averaged. While
+   * there are any, «Desempeño por materia» is hidden (ClickUp 1dfd3mc6exj).
+   * Absent in older payloads.
+   */
+  scale_level_count?: number
 }
 
 /** Team-facing summary of the technical report (no diagnosis); confirmed by psychopedagogy. */

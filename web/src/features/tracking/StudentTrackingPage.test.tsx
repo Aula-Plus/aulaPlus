@@ -174,6 +174,24 @@ describe("StudentTrackingPage", () => {
     expect(screen.getAllByText("Matemática").length).toBeGreaterThan(0)
   })
 
+  // ClickUp 1dfd3mc6exj: never «0 evaluaciones» over loaded levels; the card
+  // waits for the averages sketch.
+  it("hides «Desempeño por materia» when the student has results recorded as a level", async () => {
+    const tracking = baseTracking()
+    tracking.by_subject = [
+      { subject_id: 1, subject_name: "Matemática", average: 0, assessment_count: 0, scale_level_count: 2 },
+    ]
+    vi.spyOn(trackingApi, "fetchStudentTracking").mockResolvedValue(tracking)
+    vi.spyOn(trackingApi, "fetchStudentComments").mockResolvedValue([])
+
+    renderPage("teacher")
+    await openTab("Evaluaciones")
+
+    expect(await screen.findByText("Perfil del alumno — Juan Pérez")).toBeInTheDocument()
+    expect(screen.queryByText("Desempeño por materia")).not.toBeInTheDocument()
+    expect(screen.queryByText(/0 evaluaciones/)).not.toBeInTheDocument()
+  })
+
   it("tells a restricted teacher which cutoff the other subjects' grades are from", async () => {
     const tracking = baseTracking()
     tracking.grades_view = { mode: "all_periodic", restricted: true, own_subject_ids: [1], cutoff_at: "2026-07-01" }

@@ -24,6 +24,8 @@ import {
   type StudentPerformanceTimeline,
 } from "@/types"
 import { fetchStudentPerformanceTimeline } from "./performanceApi"
+import { ChartScaleSelect, RubricScaleChart } from "./RubricScaleChart"
+import { findLevel, levelLabel, type ChartScale } from "./rubricScale"
 
 interface StudentPerformanceChartProps {
   studentId: number
@@ -93,8 +95,13 @@ export function StudentPerformanceChart({
   const [subjectId, setSubjectId] = useState("")
   const [timeline, setTimeline] = useState<StudentPerformanceTimeline | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // null = not chosen yet: «Escala de rúbrica» where the student has a rubric
+  // scale (Primaria), «Nota de 1 a 10» elsewhere (PA-088).
+  const [chosenScale, setChosenScale] = useState<ChartScale | null>(null)
 
   const { from, to } = range
+  const rubricScales = timeline?.rubric_scales ?? []
+  const scale: ChartScale = chosenScale ?? (rubricScales.length > 0 ? "rubric" : "numeric")
 
   useEffect(() => {
     // Guard against an out-of-order response: changing `from` then `to` fires
@@ -126,6 +133,9 @@ export function StudentPerformanceChart({
       title="Desempeño"
       action={
         <div className="flex flex-wrap items-end gap-3">
+          {rubricScales.length > 0 && (
+            <ChartScaleSelect id="performance-scale" value={scale} onChange={setChosenScale} />
+          )}
           <div className="grid gap-1.5">
             <Label htmlFor="performance-subject">Materia</Label>
             <SingleSelect
@@ -171,10 +181,56 @@ export function StudentPerformanceChart({
         <p className="text-sm text-destructive">{error}</p>
       ) : timeline === null ? (
         <p className="text-muted-foreground">Cargando…</p>
+      ) : scale === "rubric" ? (
+        <RubricChartBody timeline={timeline} />
       ) : (
         <PerformanceChartBody timeline={timeline} />
       )}
     </SectionCard>
+  )
+}
+
+/**
+ * «Escala de rúbrica» (PA-088, ClickUp 1dfd3mc6exj): the loaded levels on an
+ * axis of the scale's levels, never converted to a number. The number the
+ * school shows next to a level is in the tooltip only.
+ */
+function RubricChartBody({ timeline }: { timeline: StudentPerformanceTimeline }) {
+  const scales = timeline.rubric_scales ?? []
+  const results = timeline.rubric_results ?? []
+
+  if (results.length === 0) {
+    return <p className="text-muted-foreground">Sin evaluaciones en este rango.</p>
+  }
+
+  const usedScales = scales.filter((scale) => results.some((result) => result.scale_id === scale.id))
+
+  return (
+    <div className="grid gap-6">
+      {usedScales.map((scale) => (
+        <RubricScaleChart
+          key={scale.id}
+          scale={scale}
+          connect
+          showTitle={usedScales.length > 1}
+          points={results
+            .filter((result) => result.scale_id === scale.id)
+            .map((result) => {
+              const level = findLevel(scales, result.scale_level_id)
+              const name = level ? levelLabel({ ...level, numeric_grade: null }) : ""
+              return {
+                administered_at: result.administered_at,
+                scale_level_id: result.scale_level_id,
+                lines: [
+                  assessmentTypeLabels[result.assessment_type],
+                  formatShortDate(result.administered_at),
+                  result.numeric_grade != null ? `${name} · ${result.numeric_grade}` : name,
+                ],
+              }
+            })}
+        />
+      ))}
+    </div>
   )
 }
 

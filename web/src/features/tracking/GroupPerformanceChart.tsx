@@ -23,6 +23,8 @@ import {
   type GroupPerformanceTimeline,
 } from "@/types"
 import { fetchGroupPerformanceTimeline } from "./performanceApi"
+import { ChartScaleSelect, RubricScaleChart } from "./RubricScaleChart"
+import { findLevel, type ChartScale } from "./rubricScale"
 
 interface GroupPerformanceChartProps {
   groupId: number
@@ -82,8 +84,13 @@ export function GroupPerformanceChart({ groupId, studentCount }: GroupPerformanc
   const [range, setRange] = useState(defaultRange)
   const [timeline, setTimeline] = useState<GroupPerformanceTimeline | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // null = not chosen yet: «Escala de rúbrica» in a group with a rubric scale
+  // (Primaria), «Nota de 1 a 10» elsewhere (PA-088).
+  const [chosenScale, setChosenScale] = useState<ChartScale | null>(null)
 
   const { from, to } = range
+  const rubricScales = timeline?.rubric_scales ?? []
+  const scale: ChartScale = chosenScale ?? (rubricScales.length > 0 ? "rubric" : "numeric")
 
   const load = useCallback(async () => {
     setError(null)
@@ -105,6 +112,9 @@ export function GroupPerformanceChart({ groupId, studentCount }: GroupPerformanc
       title="Desempeño del grupo"
       action={
         <div className="flex flex-wrap items-end gap-3">
+          {rubricScales.length > 0 && (
+            <ChartScaleSelect id="group-performance-scale" value={scale} onChange={setChosenScale} />
+          )}
           <div className="grid gap-1.5">
             <Label htmlFor="group-performance-from">Desde</Label>
             <Input
@@ -134,10 +144,66 @@ export function GroupPerformanceChart({ groupId, studentCount }: GroupPerformanc
         <p className="text-sm text-destructive">{error}</p>
       ) : timeline === null ? (
         <p className="text-muted-foreground">Cargando…</p>
+      ) : scale === "rubric" ? (
+        <GroupRubricChartBody timeline={timeline} />
       ) : (
         <GroupPerformanceChartBody timeline={timeline} studentCount={studentCount} />
       )}
     </SectionCard>
+  )
+}
+
+/**
+ * «Escala de rúbrica» for the group (PA-088, ClickUp 1dfd3mc6exj): levels are
+ * never averaged, so each assessment shows one dot per level reached, larger
+ * the more students reached it — a count, never a student.
+ */
+function GroupRubricChartBody({ timeline }: { timeline: GroupPerformanceTimeline }) {
+  const scales = timeline.rubric_scales ?? []
+  const results = timeline.rubric_results ?? []
+
+  if (results.length === 0) {
+    return <p className="text-muted-foreground">Sin evaluaciones en este rango.</p>
+  }
+
+  const usedScales = scales.filter((scale) => results.some((result) => result.scale_id === scale.id))
+  const largest = Math.max(...results.map((result) => result.students_count))
+
+  return (
+    <div className="grid gap-6">
+      {usedScales.map((scale) => (
+        <RubricScaleChart
+          key={scale.id}
+          scale={scale}
+          showTitle={usedScales.length > 1}
+          points={results
+            .filter((result) => result.scale_id === scale.id)
+            .map((result) => {
+              const level = findLevel(scales, result.scale_level_id)
+              const name = level
+                ? level.numeric_grade != null
+                  ? `${level.name} · ${level.numeric_grade}`
+                  : level.name
+                : ""
+              return {
+                administered_at: result.administered_at,
+                scale_level_id: result.scale_level_id,
+                radius: 4 + Math.round((result.students_count / largest) * 6),
+                lines: [
+                  assessmentTypeLabels[result.assessment_type],
+                  formatShortDate(result.administered_at),
+                  `${name}: ${result.students_count === 1 ? "1 alumno" : `${result.students_count} alumnos`}`,
+                ],
+              }
+            })}
+          footer={
+            <p className="text-xs text-muted-foreground">
+              Cada punto es un nivel alcanzado en una evaluación; más grande, más alumnos.
+            </p>
+          }
+        />
+      ))}
+    </div>
   )
 }
 
