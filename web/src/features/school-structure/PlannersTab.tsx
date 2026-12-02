@@ -13,24 +13,40 @@ import {
   fetchPlannerSettings,
   updatePlannerField,
   type CustomFieldInput,
-  type PlannerFamily,
   type PlannerFamilySettings,
   type PlannerFieldPurpose,
   type PlannerField,
   type PlannerFieldType,
+  type PlannerSettingsFamily,
 } from "./schoolStructureApi"
 
-const plannerFamilyLabels: Record<PlannerFamily, string> = {
+const plannerFamilyLabels: Record<PlannerSettingsFamily, string> = {
   common: "Base común (todos los marcos)",
   ib_myp: "IB MYP",
   ib_pyp: "IB PYP",
   cambridge: "Cambridge",
-  anep: "ANEP (MCN/EBI y EMS)",
+  anep_primary: "ANEP · Primaria",
+  anep_secondary: "ANEP · Secundaria",
   igcse: "IGCSE",
   ib_dp: "IB DP",
 }
 
-const FAMILY_ORDER: PlannerFamily[] = ["common", "ib_myp", "ib_pyp", "cambridge", "igcse", "ib_dp", "anep"]
+/** Which groups a tab applies to, when it is not every group of the framework. */
+const plannerFamilyScope: Partial<Record<PlannerSettingsFamily, string>> = {
+  anep_primary: "Rige para los grupos de 1° a 6° de escuela.",
+  anep_secondary: "Rige para los grupos de 7° de Ciclo Básico a 3° de Bachillerato.",
+}
+
+const FAMILY_ORDER: PlannerSettingsFamily[] = [
+  "common",
+  "ib_myp",
+  "ib_pyp",
+  "cambridge",
+  "igcse",
+  "ib_dp",
+  "anep_primary",
+  "anep_secondary",
+]
 
 const purposeLabels: Record<PlannerFieldPurpose, string> = {
   ai: "Para la IA",
@@ -51,12 +67,14 @@ const CUSTOM_TYPES: CustomFieldInput["type"][] = ["short_text", "long_text", "nu
 /**
  * Screen 23 › «Planificadores»: per framework, the unit-planner fields with
  * the school's name and whether they are shown, plus the school's own fields.
+ * ANEP has two tabs, «ANEP · Primaria» and «ANEP · Secundaria»; each applies
+ * only to the units of the groups of its level (the server resolves it).
  * A field a program asks for (🔒) can be renamed but never hidden; its
  * official name stays next to it. Changes apply to new units.
  */
 export function PlannersTab() {
   const [settings, setSettings] = useState<PlannerFamilySettings[] | null>(null)
-  const [family, setFamily] = useState<PlannerFamily>("common")
+  const [family, setFamily] = useState<PlannerSettingsFamily>("common")
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -89,6 +107,9 @@ export function PlannersTab() {
           </div>
           {current && (
             <SectionCard title={`Planificador de unidad · ${plannerFamilyLabels[family]}`} bare>
+              {plannerFamilyScope[family] && (
+                <p className="px-6 pt-4 text-sm text-muted-foreground">{plannerFamilyScope[family]}</p>
+              )}
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -247,7 +268,7 @@ function AddCustomField({
   family,
   onSaved,
 }: {
-  family: PlannerFamily
+  family: PlannerSettingsFamily
   onSaved: (settings: PlannerFamilySettings[]) => void
 }) {
   const [name, setName] = useState("")

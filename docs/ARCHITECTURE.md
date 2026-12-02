@@ -23,18 +23,18 @@ todavía** — se prioriza una base técnica correcta sobre velocidad.
 |---|---|
 | Frontend | React 19 + Vite + TypeScript + Tailwind v4 + shadcn/ui (SPA, sin SSR) |
 | Backend | Laravel 13 (PHP 8.3+) como API REST/JSON — único backend con acceso a la DB |
-| Base de datos | PostgreSQL (proveedor externo en deploy — por env, nunca hardcodeado) |
+| Base de datos | PostgreSQL (Amazon RDS en eu-west-1; por env, nunca hardcodeado) |
 | Auth | Laravel Sanctum (SPA vía cookies) — auth real por persona |
 | Roles | Spatie laravel-permission (`teacher`, `director`, `psychopedagogue`) |
 | Validación backend | Form Requests (autoridad real) |
 | Validación frontend | Zod + react-hook-form (solo UX) |
-| Storage | Laravel Storage driver S3-compatible (R2) — discos privados + URLs firmadas |
-| IA (futuro) | HTTP Client → OpenAI en Jobs + Queues; API key solo en backend |
+| Storage | Amazon S3 privado (eu-west-1) — discos privados + URLs firmadas de 5 min; credenciales por rol IAM |
+| IA | Claude en Amazon Bedrock con perfiles de inferencia `eu.*` (Jobs + Queues); autenticación por rol IAM en producción |
 | Tests backend | Pest |
 | Tests frontend | Vitest + Testing Library |
 | E2E (futuro) | Playwright (login, crear evaluación, ver reporte) |
 | CI | GitHub Actions: lint + typecheck + tests por PR |
-| Hosting | Front: Vercel/Netlify · Back: Railway/Render/Laravel Cloud · DB: managed PG |
+| Hosting | AWS eu-west-1: front en CloudFront + S3; API en ECS Fargate + ALB; worker y scheduler en ECS; infra en Terraform (`infra/`) |
 | Local dev | Laravel Sail (Docker) para el backend |
 
 ## Estructura del repo
@@ -503,10 +503,9 @@ Ctrl+K / ⌘K en todas las pantallas (`web/src/features/search/GlobalSearch.tsx`
 - CI para ambas apps.
 
 **Pendiente (no implementar hasta pedirlo)**
-- Generación de evaluaciones/planificaciones/boletines con IA (Jobs + OpenAI).
+- Generación de evaluaciones/planificaciones/boletines con IA (Jobs + Bedrock).
 - Comunicaciones, materiales, seguimiento pedagógico.
-- Storage R2 + URLs firmadas (config lista en `.env`, sin uso todavía).
-- Sentry, Playwright E2E.
+- Sentry (región UE) y Playwright E2E.
 
 ## Glosario de dominio (código ↔ producto)
 
@@ -518,7 +517,7 @@ Se agregan acá a medida que aparecen.
 | Oferta curricular | `CurricularOffering` (`curricular_offerings`) | Un programa que sigue un grupo-materia; varios por grupo-materia (pantalla 23). La oferta efectiva (`CurricularOfferings::effectiveFor`) = lo guardado + los programas obligatorios del nivel del grupo; decide lo que recibe la IA y la escala de resultados. |
 | Régimen obligatorio | `school_curricular_framework.mandatory` | Programa que Aula+ carga para el colegio y no se puede sacar de la oferta. Hoy ANEP para todos (Uruguay, P23-DEC-01); es dato por colegio, no regla fija, y nunca se explica en pantalla. |
 | Marco / programa (ANEP, IB MYP, Cambridge…) | `CurricularFramework` | Catálogo global. `planner_family` dice qué campos del planificador trae; `education_levels`, a qué niveles aplica. Lo activa Aula+ por colegio, a pedido (P23-DEC-01). |
-| Planificador de unidad | planner (`PlannerFieldDefinition`, `SchoolPlannerField`) | Campos del catálogo (base común + los que pide cada programa) y los propios del colegio (pantallas 23 y 13). |
+| Planificador de unidad | planner (`PlannerFieldDefinition`, `SchoolPlannerField`) | Campos del catálogo (base común + los que pide cada programa) y los propios del colegio (pantallas 23 y 13). ANEP se configura en dos familias: «ANEP · Primaria» (`anep_primary`, 1° a 6°) y «ANEP · Secundaria» (`anep_secondary`, Ciclo Básico y Bachillerato); el marco sigue diciendo `anep` y la unidad toma la del nivel de su grupo (`PlannerFamily::resolvedFor`). Inicial y «Sin nivel» usan Primaria (supuesto, ClickUp 1dfd3mc4bgf). |
 | Indicador (pantalla 30) | `Indicator` (`indicators`) | Lo que el colegio decide calcular con sus datos: dato tal cual (`raw`), promedio (`average`), puntaje Z (`z_score`, población `grade_year` por defecto, `group` o `school`) o diferencia A − B (`difference`), con franjas y su significado. No es el «indicador de progreso» del boletín, que sigue fuera de alcance. Lo calculan `App\Services\Indicators\IndicatorCalculator` sobre `IndicatorData`. |
 | Cruce | `Crossing` (`crossings`) | Una o dos condiciones (`band`, `level`, `below`, `above`) y la lectura que escribe el colegio. La vista previa cuenta por grupo, sin nombres. Nunca para el docente. |
 | Dato de afuera / dato cargado | `ExternalMeasure` + `ExternalMeasureValue` | Prueba que el colegio toma con otra herramienta (plantilla, CSV o a mano). Escala declarada, un valor por alumno y año lectivo, siempre el número original. |

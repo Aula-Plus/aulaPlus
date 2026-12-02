@@ -33,13 +33,20 @@ const row = {
 }
 
 function plannerSettings(): PlannerFamilySettings[] {
-  const field = (id: number, key: string, name: string, locked: boolean) => ({
+  const field = (
+    id: number,
+    key: string,
+    name: string,
+    locked: boolean,
+    family: PlannerFamilySettings["family"] = locked ? "ib_myp" : "common",
+    schoolName: string | null = null,
+  ) => ({
     id,
     source: "catalog" as const,
-    family: locked ? ("ib_myp" as const) : ("common" as const),
+    family,
     key,
     official_name: name,
-    school_name: null,
+    school_name: schoolName,
     description: null,
     purpose: null,
     type: "short_text" as const,
@@ -50,7 +57,16 @@ function plannerSettings(): PlannerFamilySettings[] {
   })
   return [
     { family: "common", fields: [field(1, "problem_question", "Pregunta problematizadora", false)], custom_fields: [] },
-    { family: "anep", fields: [], custom_fields: [] },
+    {
+      family: "anep_primary",
+      fields: [field(3, "mcn_priority_competencies", "Competencias del MCN priorizadas en el año", true, "anep_primary", "Competencias (escuela)")],
+      custom_fields: [],
+    },
+    {
+      family: "anep_secondary",
+      fields: [field(4, "mcn_priority_competencies", "Competencias del MCN priorizadas en el año", true, "anep_secondary", "Competencias (liceo)")],
+      custom_fields: [],
+    },
     { family: "ib_myp", fields: [field(2, "key_concept", "Concepto clave", true)], custom_fields: [] },
     { family: "ib_pyp", fields: [], custom_fields: [] },
     { family: "cambridge", fields: [], custom_fields: [] },
@@ -213,5 +229,47 @@ describe("SchoolStructurePage", () => {
       expect.objectContaining({ name: "Theory of Knowledge", family: "ib_dp", purpose: "ai", description: null }),
     )
     expect(screen.getByRole("button", { name: "IGCSE" })).toBeInTheDocument()
+  })
+  it("shows «ANEP · Primaria» and «ANEP · Secundaria», each with its own configuration and its levels", async () => {
+    vi.spyOn(structureApi, "fetchCurricularOfferings").mockResolvedValue([])
+    vi.spyOn(structureApi, "fetchPlannerSettings").mockResolvedValue(plannerSettings())
+    const update = vi.spyOn(structureApi, "updatePlannerField").mockResolvedValue(plannerSettings())
+
+    renderPage("director")
+    await userEvent.click(screen.getByRole("tab", { name: "Planificadores" }))
+    await screen.findByRole("button", { name: "ANEP · Primaria" })
+    expect(screen.getByRole("button", { name: "ANEP · Secundaria" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /^ANEP \(/ })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole("button", { name: "ANEP · Primaria" }))
+    expect(screen.getByRole("heading", { name: "Planificador de unidad · ANEP · Primaria" })).toBeInTheDocument()
+    expect(screen.getByText("Rige para los grupos de 1° a 6° de escuela.")).toBeInTheDocument()
+    expect(screen.getByDisplayValue("Competencias (escuela)")).toBeInTheDocument()
+    expect(screen.getByLabelText("Mostrar Competencias del MCN priorizadas en el año")).toBeDisabled()
+
+    await userEvent.click(screen.getByRole("button", { name: "ANEP · Secundaria" }))
+    expect(screen.getByText("Rige para los grupos de 7° de Ciclo Básico a 3° de Bachillerato.")).toBeInTheDocument()
+    const name = screen.getByDisplayValue("Competencias (liceo)")
+    expect(screen.queryByDisplayValue("Competencias (escuela)")).not.toBeInTheDocument()
+    await userEvent.clear(name)
+    await userEvent.type(name, "Competencias priorizadas")
+    await userEvent.click(screen.getByRole("button", { name: "Guardar" }))
+    // The Secundaria twin of the field, never the Primaria one.
+    expect(update).toHaveBeenCalledWith(4, { school_name: "Competencias priorizadas", shown: true })
+  })
+
+  it("adds a school field only to «ANEP · Secundaria»", async () => {
+    vi.spyOn(structureApi, "fetchCurricularOfferings").mockResolvedValue([])
+    vi.spyOn(structureApi, "fetchPlannerSettings").mockResolvedValue(plannerSettings())
+    const create = vi.spyOn(structureApi, "createCustomField").mockResolvedValue(plannerSettings())
+
+    renderPage("director")
+    await userEvent.click(screen.getByRole("tab", { name: "Planificadores" }))
+    await userEvent.click(await screen.findByRole("button", { name: "ANEP · Secundaria" }))
+    expect(screen.getByText("Va solo en las materias que siguen ANEP · Secundaria.")).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText("Nombre del campo"), "Proyecto de centro")
+    await userEvent.click(screen.getByRole("button", { name: "Agregar" }))
+
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ name: "Proyecto de centro", family: "anep_secondary" }))
   })
 })

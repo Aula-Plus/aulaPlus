@@ -57,6 +57,14 @@ return [
     'frontend_url' => env('FRONTEND_URL', 'http://localhost:5173'),
 
     /*
+    | Load balancers whose X-Forwarded-* headers are trusted: comma-separated
+    | IPs or CIDRs. Production sets the VPC CIDR (only the ALB lives there and
+    | reaches the app), so the real client IP drives every IP rate limit.
+    | Empty trusts no proxy.
+    */
+    'trusted_proxies' => env('TRUSTED_PROXIES'),
+
+    /*
     |--------------------------------------------------------------------------
     | Application Timezone
     |--------------------------------------------------------------------------

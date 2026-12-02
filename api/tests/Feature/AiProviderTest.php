@@ -89,3 +89,25 @@ it('answers 503 when the provider is unknown', function () {
 
     Queue::assertNothingPushed();
 });
+
+it('is configured for bedrock through the task role without an api key', function () {
+    bedrockConfig(['services.bedrock.auth' => 'iam', 'services.bedrock.api_key' => null]);
+
+    expect(AiProvider::isConfigured())->toBeTrue()
+        ->and(AiProvider::bedrockAuth())->toBe('iam');
+});
+
+it('still enforces the EU region and profile with the task role', function (array $overrides) {
+    bedrockConfig(['services.bedrock.auth' => 'iam', 'services.bedrock.api_key' => null, ...$overrides]);
+
+    expect(AiProvider::isConfigured())->toBeFalse();
+})->with([
+    'us region' => [['services.bedrock.region' => 'us-east-1']],
+    'us profile' => [['services.bedrock.model' => 'us.anthropic.claude-sonnet-5-5']],
+]);
+
+it('is not configured for an unknown bedrock auth mode', function () {
+    bedrockConfig(['services.bedrock.auth' => 'iAm']);
+
+    expect(AiProvider::isConfigured())->toBeFalse();
+});

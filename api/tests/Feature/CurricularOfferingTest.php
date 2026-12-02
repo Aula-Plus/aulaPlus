@@ -276,7 +276,7 @@ it('shows each framework with its catalog fields and locks the ones the program 
 
     $data = collect($this->getJson('/api/v1/planner-settings')->assertOk()->json('data'))->keyBy('family');
 
-    expect($data->keys()->all())->toBe(['common', 'anep', 'ib_myp', 'ib_pyp', 'cambridge', 'igcse', 'ib_dp']);
+    expect($data->keys()->all())->toBe(['common', 'anep_primary', 'anep_secondary', 'ib_myp', 'ib_pyp', 'cambridge', 'igcse', 'ib_dp']);
     // IGCSE and IB DP start with only the common fields; the school adds its own.
     expect($data['igcse']['fields'])->toBe([])->and($data['ib_dp']['fields'])->toBe([]);
     expect(collect($data['common']['fields'])->pluck('official_name')->all())->toContain(
