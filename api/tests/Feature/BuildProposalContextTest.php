@@ -1,7 +1,9 @@
 <?php
 
 use App\Actions\AI\BuildProposalContext;
+use App\Enums\AIProposalStatus;
 use App\Enums\AIProposalType;
+use App\Jobs\GenerateAIProposalJob;
 use App\Models\Accommodation;
 use App\Models\AIProposal;
 use App\Models\AnnualPlan;
@@ -14,6 +16,8 @@ use App\Models\Subject;
 use App\Models\Unit;
 use App\Models\User;
 use App\Support\Tenancy;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
 
 /**
  * Builds the context for a proposal whose group has students with active
@@ -411,4 +415,63 @@ it('drops an accommodation whose action names a student of the group', function 
 
     expect(collect($context['accommodation_input'])->pluck('action')->all())->toBe(['Usar apoyo visual'])
         ->and(json_encode($context))->not->toContain('Valentina');
+});
+
+// ── No student names inside the target student's profiles (ClickUp 1dfd3mc6fy9) ─
+
+it('replaces student names in both profiles and each focus_area, keeping the rest, in context_sent and in the body sent', function () {
+    Http::fake(['api.anthropic.com/*' => Http::response(['content' => [['type' => 'text', 'text' => '{}']], 'stop_reason' => 'end_turn'], 200)]);
+    $school = School::factory()->create();
+    $requester = User::factory()->forSchool($school)->psychopedagogue()->create();
+    $group = Group::factory()->create(['school_id' => $school->id]);
+    $student = Student::factory()->create([
+        'school_id' => $school->id,
+        'full_name' => 'Lucía Pereyra',
+        'learning_profile' => [
+            'reading' => 'Lucia lee despacio',
+            'notes' => ['strengths' => ['PEREYRA dibuja muy bien', 'oralidad'], 'level' => 3],
+        ],
+        'individual_profile' => ['summary' => 'Necesita apoyo; Pereyra trabaja mejor en pareja', 'reviewed' => true],
+    ]);
+    $classmate = Student::factory()->create(['school_id' => $school->id, 'full_name' => 'Bruno Ferreira']);
+    $group->students()->attach($student, ['school_year' => now()->year]);
+    $group->students()->attach($classmate, ['school_year' => now()->year]);
+    Accommodation::factory()->create([
+        'school_id' => $school->id,
+        'student_id' => $student->id,
+        'focus_area' => 'Lectura en voz alta con Bruno',
+        'active' => true,
+    ]);
+
+    $proposal = AIProposal::factory()->create([
+        'group_id' => $group->id,
+        'requested_by_id' => $requester->id,
+        'type' => AIProposalType::AnnualPlan,
+        'input_parameters' => ['student_id' => $student->id],
+        'status' => AIProposalStatus::Pending,
+    ]);
+
+    GenerateAIProposalJob::dispatchSync($proposal);
+
+    $target = $proposal->refresh()->context_sent['target_student'];
+    expect($target['learning_profile'])->toBe([
+        'reading' => '… lee despacio',
+        'notes' => ['strengths' => ['… dibuja muy bien', 'oralidad'], 'level' => 3],
+    ])
+        ->and($target['individual_profile'])->toBe(['summary' => 'Necesita apoyo; … trabaja mejor en pareja', 'reviewed' => true])
+        ->and($target['active_accommodations'][0]['focus_area'])->toBe('Lectura en voz alta con …');
+
+    $sent = 0;
+    Http::assertSent(function (Request $request) use (&$sent) {
+        $sent++;
+        $body = json_encode($request->data(), JSON_UNESCAPED_UNICODE);
+
+        return ! str_contains(mb_strtolower($body), 'pereyra')
+            && ! str_contains(mb_strtolower($body), 'lucia')
+            && ! str_contains($body, 'Lucía')
+            && ! str_contains($body, 'Bruno')
+            && str_contains($body, 'dibuja muy bien')
+            && str_contains($body, 'Lectura en voz alta con …');
+    });
+    expect($sent)->toBeGreaterThan(0);
 });
