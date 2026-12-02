@@ -107,6 +107,9 @@ This is therefore a **first real production deployment**, not a data migration.
   `$timeout` values — up to 960 s for `GenerateAIProposalJob` — stay in charge;
   `DB_QUEUE_RETRY_AFTER` stays 1000 > 960). Not on Fargate Spot: an
   interruption would kill multi-minute AI jobs a teacher is waiting for.
+  Both worker containers have an ECS restart policy: when `queue:work` exits
+  on `--max-time` (or `--memory`) only that container restarts, instead of the
+  whole task — scheduler included — stopping every hour.
 - `schedule:work` runs in the single `worker` task, so the four daily commands
   never run twice. Scaling the worker beyond 1 requires adding `onOneServer()`
   first (out of scope).

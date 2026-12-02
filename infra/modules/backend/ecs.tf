@@ -102,6 +102,8 @@ locals {
     secrets     = local.secrets
   }
 
+  restart_in_place = { enabled = true, restartAttemptPeriod = 60 }
+
   log_options = {
     "awslogs-group"  = aws_cloudwatch_log_group.api.name
     "awslogs-region" = local.region
@@ -144,17 +146,24 @@ resource "aws_ecs_task_definition" "worker" {
     cpu_architecture        = "ARM64"
   }
 
+  # queue:work exits on purpose (--max-time, --memory). Both containers are
+  # essential, so without an in-place restart that exit would stop the whole
+  # task, scheduler included, every hour: a gap that could land on the daily
+  # alerts' minute and skip them. The restart policy restarts just that
+  # container; a crash within restartAttemptPeriod still stops the task.
   container_definitions = jsonencode([
     merge(local.container_base, {
       name             = "queue"
       command          = ["php", "/var/www/html/artisan", "queue:work", "--sleep=3", "--max-time=3600"]
       stopTimeout      = 120
+      restartPolicy    = local.restart_in_place
       logConfiguration = { logDriver = "awslogs", options = merge(local.log_options, { "awslogs-stream-prefix" = "queue" }) }
     }),
     merge(local.container_base, {
       name             = "scheduler"
       command          = ["php", "/var/www/html/artisan", "schedule:work"]
       stopTimeout      = 30
+      restartPolicy    = local.restart_in_place
       logConfiguration = { logDriver = "awslogs", options = merge(local.log_options, { "awslogs-stream-prefix" = "scheduler" }) }
     }),
   ])
