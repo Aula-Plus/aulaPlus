@@ -42,7 +42,7 @@
 
 ## Review Focus
 
-1. The eval must never touch a real school: `EvalSchoolBuilder` refuses when its slug belongs to a school it did not build, and `app:ai-eval` refuses `APP_ENV=production` without `--allow-production` → Task 4 test `refuses a school it did not build`, Task 6 test `refuses production without the flag`.
+1. The eval must never touch a real school: `EvalSchoolBuilder` refuses when its slug belongs to a school it did not build, and `app:ai-eval` always refuses `APP_ENV=production` (no override flag) → Task 4 test `refuses a school it did not build`, Task 6 test `always refuses production`.
 2. A wrong model id or provider makes every call of a variant fail: the run must report it once and skip the rest of that variant, not spend 14 failing calls nor hang on 14 × 3 × 300 s timeouts. Any provider-level failure on the first case counts (HTTP error, unreachable, not configured — e.g. a non-EU Bedrock id) → Task 5 test `stops a variant after a provider failure on its first case`.
 3. C13 regenerates C02: if C02 failed in that variant, C13 is reported as skipped with the reason, never run against a missing reference → Task 5 test `skips the regeneration case when its base case failed`.
 4. The blind file must not reveal the variant: no model name, effort, set, token or cost in it, and the answer order is shuffled per case with a fixed seed so a rerun gives the same letters → Task 6 test `writes a blind file without variant hints`.
@@ -243,8 +243,8 @@ Follow `App\Services\DemoSchool\DemoSchoolBuilder` (structure, the «did I build
     - `results.json` — every `EvalResult` (drafts included), for Tiago.
     - `clickup.md` — Spanish, one block per case: request (one line), note, per variant: status, cost, latency, flags, and the first 600 characters of the rationale. Header with date, variants (labels, models, effort, set version) and totals per variant (calls, errors, cost, average latency).
   - Command signature:
-    `app:ai-eval {--variant=* : label,model,effort,instructions} {--cases= : comma list, default all} {--seed=20261201} {--out= : default storage/app/ai-eval/<YmdHis>} {--fresh : rebuild the eval school first} {--allow-production}`
-    Refuses `APP_ENV=production` without `--allow-production`; refuses when `AiProvider::isConfigured()` is false; requires at least one `--variant`; builds the school when it does not exist or with `--fresh`; prints one progress line per case as it finishes (`C03 · sonnet · completed · 41 s`, no content) so a long run does not look hung, then the output folder and a per-variant totals table. Never prints prompts, keys or drafts.
+    `app:ai-eval {--variant=* : label,model,effort,instructions} {--cases= : comma list, default all} {--seed=20261201} {--out= : default storage/app/ai-eval/<YmdHis>} {--fresh : rebuild the eval school first}`
+    Always refuses `APP_ENV=production`; refuses when `AiProvider::isConfigured()` is false; requires at least one `--variant`; builds the school when it does not exist or with `--fresh`; prints one progress line per case as it finishes (`C03 · sonnet · completed · 41 s`, no content) so a long run does not look hung, then the output folder and a per-variant totals table. Never prints prompts, keys or drafts.
 
 - [ ] **Step 1: Write the failing tests:**
   - `it('refuses production without the flag')`: `app()->detectEnvironment(fn () => 'production')` → exit 1, `Http::assertNothingSent()`.

@@ -18,7 +18,7 @@ use RuntimeException;
  * instruction set), and writes the output folder (AiEvalReport).
  *
  * Fictitious data only: it never touches a real school (EvalSchoolBuilder
- * refuses a school it did not build) and refuses production unless asked.
+ * refuses a school it did not build) and always refuses production.
  * It prints progress and totals, never prompts, drafts or keys.
  *
  * Example:
@@ -33,15 +33,16 @@ class AiEval extends Command
         {--cases= : comma-separated case ids, default all}
         {--seed=20261201 : seed of the answer order in blind.html}
         {--out= : output folder, default storage/app/ai-eval/<YmdHis>}
-        {--fresh : rebuild the evaluation school first}
-        {--allow-production : run even when APP_ENV is production}';
+        {--fresh : rebuild the evaluation school first}';
 
     protected $description = 'Run the 14 AI evaluation cases with each variant and write the review files';
 
     public function handle(AiEvalRunner $runner, AiEvalReport $report, EvalSchoolBuilder $builder): int
     {
-        if (app()->environment('production') && ! $this->option('allow-production')) {
-            $this->error('This environment is production. Pass --allow-production to run the evaluation here.');
+        // Staging or local only (decision of 29/11): never in production, so
+        // the fictitious school is never created in the real database.
+        if (app()->environment('production')) {
+            $this->error('This environment is production. The evaluation only runs in staging or local.');
 
             return self::FAILURE;
         }

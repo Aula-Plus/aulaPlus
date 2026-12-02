@@ -6,10 +6,13 @@ use App\Contracts\StatusChangeNotifier;
 use App\Listeners\LogLoginUsageEvent;
 use App\Notifications\LogNotifier;
 use App\Services\AI\AiInstructions;
+use App\Services\AI\BedrockRequestSigner;
 use App\Services\SchoolYears\SchoolYearCalendar;
 use App\Support\Tenancy;
+use Aws\Credentials\CredentialProvider;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
@@ -45,6 +48,12 @@ class AppServiceProvider extends ServiceProvider
 
         // One instruction set per process: the job and app:ai-eval share it.
         $this->app->singleton(AiInstructions::class);
+
+        // Bedrock with BEDROCK_AUTH=iam: the SDK's default chain resolves the
+        // ECS task role (or a local AWS profile), memoized and auto-refreshed.
+        $this->app->singleton(BedrockRequestSigner::class, fn () => new BedrockRequestSigner(
+            CredentialProvider::memoize(CredentialProvider::defaultProvider()),
+        ));
     }
 
     /**
@@ -52,6 +61,11 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        $trustedProxies = array_filter(array_map('trim', explode(',', (string) config('app.trusted_proxies'))));
+        if ($trustedProxies !== []) {
+            TrustProxies::at($trustedProxies);
+        }
+
         // A queue worker is a long-running process, so the Tenancy static
         // override survives from one job to the next. Reset it around every job:
         // each job must establish its own tenant (via Tenancy::forSchool()), and

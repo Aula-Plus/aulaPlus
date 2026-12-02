@@ -4,6 +4,7 @@ use App\Models\School;
 use App\Services\AiEval\EvalSchoolBuilder;
 use Database\Seeders\CurricularFrameworkSeeder;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Http;
 
 beforeEach(function () {
@@ -39,7 +40,7 @@ function fakeEvalProvider(): void
     }]);
 }
 
-it('refuses production without the flag', function () {
+it('always refuses production', function () {
     app()->detectEnvironment(fn () => 'production');
     Http::fake();
 
@@ -48,6 +49,10 @@ it('refuses production without the flag', function () {
         ->assertExitCode(1);
 
     Http::assertNothingSent();
+});
+
+it('has no flag to run in production', function () {
+    expect(Artisan::all()['app:ai-eval']->getDefinition()->hasOption('allow-production'))->toBeFalse();
 });
 
 it('refuses when no variant is given', function () {
