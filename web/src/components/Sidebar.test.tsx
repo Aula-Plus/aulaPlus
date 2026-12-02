@@ -212,6 +212,12 @@ describe("Sidebar", () => {
     )
   })
 
+  // ClickUp 1dfd3mc4bgc (Eitán, 22/11): «PTP» reads «PTP/PEI» everywhere.
+  it("links psychopedagogy to «Ajustes y PTP/PEI» (screen 06)", () => {
+    renderSidebar("psychopedagogue")
+    expect(screen.getByRole("link", { name: "Ajustes y PTP/PEI" })).toHaveAttribute("href", "/ajustes-y-ptp")
+  })
+
   it.each(["teacher", "psychopedagogue"] as const)("hides «Evaluación y juicios» from %s", (role) => {
     renderSidebar(role)
     expect(screen.queryByRole("link", { name: "Evaluación y juicios" })).not.toBeInTheDocument()

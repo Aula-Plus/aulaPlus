@@ -14,9 +14,11 @@ use Illuminate\Http\Resources\Json\JsonResource;
  * every type). Enough to know whether it applies in their class.
  *
  * Deliberately an allow-list (CLAUDE.md security rule 11): never the
- * description, focus area, origin (report/barrier links), who created or
+ * description, focus area, origin report, who created or
  * validated it, its approval state or a review date. Those stay in
  * {@see AccommodationResource}, which only psychopedagogy/direction receive.
+ * StudentTrackingResource adds the linked active barriers (`barriers`), the
+ * same ones the teacher already gets in `support_chips.barriers`.
  *
  * @mixin Accommodation
  */
