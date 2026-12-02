@@ -150,3 +150,36 @@ it('does not include the author in the tracking recent comments', function () {
         ->assertJsonCount(1, 'data.recent_comments')
         ->assertJsonMissingPath('data.recent_comments.0.author');
 });
+
+// ClickUp 1dfd3mc4bgc (Eitán, 17/11): wherever an accommodation is shown, a
+// linked barrier is marked; with none linked, nothing is said.
+it('marks the active barriers linked to each accommodation, for psychopedagogy and for a teacher', function () {
+    $school = School::factory()->create();
+    $psychopedagogue = User::factory()->forSchool($school)->psychopedagogue()->create();
+    $teacher = User::factory()->forSchool($school)->teacher()->create();
+    $group = Group::factory()->create(['school_id' => $school->id]);
+    leadGroup($group, $teacher);
+    $student = Student::factory()->create(['school_id' => $school->id]);
+    $student->groups()->attach($group, ['school_year' => now()->year]);
+    $linked = Accommodation::factory()->create(['student_id' => $student->id, 'active' => true, 'type' => 'Más tiempo']);
+    $unlinked = Accommodation::factory()->create(['student_id' => $student->id, 'active' => true, 'type' => 'Lectura en voz alta']);
+    $barrier = Barrier::factory()->create(['student_id' => $student->id, 'active' => true, 'description' => 'Lectura lenta']);
+    $inactive = Barrier::factory()->create(['student_id' => $student->id, 'active' => false, 'description' => 'Barrera vieja']);
+    $barrier->accommodations()->attach($linked->id, ['proposed_by_id' => $psychopedagogue->id, 'validated' => true]);
+    $inactive->accommodations()->attach($linked->id, ['proposed_by_id' => $psychopedagogue->id, 'validated' => true]);
+
+    Sanctum::actingAs($psychopedagogue);
+    $full = collect($this->getJson("/api/v1/students/{$student->id}/tracking")->assertOk()->json('data.accommodations'))
+        ->keyBy('id');
+    expect($full[$linked->id]['barriers'])->toBe([['id' => $barrier->id, 'label' => 'Lectura lenta']])
+        ->and($full[$unlinked->id]['barriers'])->toBe([]);
+
+    Sanctum::actingAs($teacher);
+    $response = $this->getJson("/api/v1/students/{$student->id}/tracking")->assertOk();
+    $chips = collect($response->json('data.support_chips.accommodations'))->keyBy('id');
+    expect($chips[$linked->id]['barriers'])->toBe([['id' => $barrier->id, 'label' => 'Lectura lenta']])
+        ->and($chips[$unlinked->id]['barriers'])->toBe([])
+        // Nothing the teacher did not already get in the barrier list.
+        ->and(collect($response->json('data.support_chips.barriers'))->pluck('id')->all())->toBe([$barrier->id]);
+    $response->assertJsonMissingPath('data.accommodations');
+});
