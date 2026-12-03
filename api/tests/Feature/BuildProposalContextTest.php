@@ -475,3 +475,53 @@ it('replaces student names in both profiles and each focus_area, keeping the res
     });
     expect($sent)->toBeGreaterThan(0);
 });
+
+it('also replaces student names written as keys of a profile, at any depth, without losing values', function () {
+    Http::fake(['api.anthropic.com/*' => Http::response(['content' => [['type' => 'text', 'text' => '{}']], 'stop_reason' => 'end_turn'], 200)]);
+    $school = School::factory()->create();
+    $requester = User::factory()->forSchool($school)->psychopedagogue()->create();
+    $group = Group::factory()->create(['school_id' => $school->id]);
+    $student = Student::factory()->create([
+        'school_id' => $school->id,
+        'full_name' => 'Lucía Pereyra',
+        'learning_profile' => [
+            'Pereyra' => 'lee despacio',
+            'Lucía' => 'escribe con apoyo',
+            'details' => ['notas de Lucía' => ['trabaja en pareja'], 'level' => 2],
+        ],
+        'individual_profile' => ['summary' => ['Pereyra Lucía' => true]],
+    ]);
+    $group->students()->attach($student, ['school_year' => now()->year]);
+
+    $proposal = AIProposal::factory()->create([
+        'group_id' => $group->id,
+        'requested_by_id' => $requester->id,
+        'type' => AIProposalType::AnnualPlan,
+        'input_parameters' => ['student_id' => $student->id],
+        'status' => AIProposalStatus::Pending,
+    ]);
+
+    GenerateAIProposalJob::dispatchSync($proposal);
+
+    $target = $proposal->refresh()->context_sent['target_student'];
+    expect($target['learning_profile'])->toBe([
+        '…' => 'lee despacio',
+        '… (2)' => 'escribe con apoyo',
+        'details' => ['notas de …' => ['trabaja en pareja'], 'level' => 2],
+    ])
+        ->and($target['individual_profile'])->toBe(['summary' => ['… …' => true]]);
+
+    $sent = 0;
+    Http::assertSent(function (Request $request) use (&$sent) {
+        $sent++;
+        $body = mb_strtolower(json_encode($request->data(), JSON_UNESCAPED_UNICODE));
+
+        return ! str_contains($body, 'pereyra')
+            && ! str_contains($body, 'lucía')
+            && ! str_contains($body, 'lucia')
+            && str_contains($body, 'lee despacio')
+            && str_contains($body, 'escribe con apoyo')
+            && str_contains($body, 'trabaja en pareja');
+    });
+    expect($sent)->toBeGreaterThan(0);
+});
