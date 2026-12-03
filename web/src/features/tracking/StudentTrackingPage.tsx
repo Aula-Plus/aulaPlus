@@ -56,11 +56,16 @@ import { ScheduledFollowUpsPanel } from "./ScheduledFollowUpsPanel"
 import { StudentPerformanceChart } from "./StudentPerformanceChart"
 import * as scheduledFollowUpsApi from "./scheduledFollowUpsApi"
 import * as trackingApi from "./trackingApi"
+import { CrossingBadge } from "@/features/indicators/CrossingBadge"
+import { StudentCrossingsTab } from "@/features/indicators/StudentCrossingsTab"
+import { fetchStudentIndicators, type StudentIndicators } from "@/features/indicators/indicatorViewsApi"
 import type { CommentInput, TeamSummaryInput } from "./trackingApi"
 
-type TabKey = "summary" | "evolution" | "adjustments" | "observations" | "assessments" | "documents"
+type TabKey = "summary" | "evolution" | "adjustments" | "observations" | "assessments" | "documents" | "crossings"
 
-// Same six tabs for every role (prototype screen 04); what changes is the content.
+// Same seven tabs for every role (prototype screen 04); what changes is the
+// content. «Cruces» (ClickUp 1dfd3mc4bgp): a teacher only sees there the
+// indicators opened to teachers, never the readings — the server decides.
 const TABS: { key: TabKey; label: string }[] = [
   { key: "summary", label: "Resumen" },
   { key: "evolution", label: "Evolución" },
@@ -68,6 +73,7 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: "observations", label: "Observaciones" },
   { key: "assessments", label: "Evaluaciones" },
   { key: "documents", label: "Documentos" },
+  { key: "crossings", label: "Cruces" },
 ]
 
 const severityTone: Record<Alert["severity"], BadgeTone> = {
@@ -109,6 +115,10 @@ export function StudentTrackingPage() {
   const [accommodationDialogOpen, setAccommodationDialogOpen] = useState(false)
   const [editingAccommodation, setEditingAccommodation] = useState<Accommodation | null>(null)
   const [proposalsRefreshKey, setProposalsRefreshKey] = useState(0)
+  // The «Cruces» tab and, for Psicopedagogía and Dirección, the subtle
+  // crossing badge in the header (only they ever receive `crossings`).
+  const [indicators, setIndicators] = useState<StudentIndicators | null>(null)
+  const [indicatorsError, setIndicatorsError] = useState(false)
 
   const loadTracking = useCallback(() => {
     return trackingApi
@@ -139,6 +149,9 @@ export function StudentTrackingPage() {
       .fetchCommentCategories()
       .then(setCategories)
       .catch(() => setCategories([]))
+    fetchStudentIndicators(studentId)
+      .then(setIndicators)
+      .catch(() => setIndicatorsError(true))
     scheduledFollowUpsApi
       .fetchFollowUpCandidates(studentId)
       .then(setScopeCandidates)
@@ -196,6 +209,11 @@ export function StudentTrackingPage() {
         backLabel="Volver a alumnos"
         title={`Perfil del alumno — ${student.full_name}`}
       >
+        {indicators?.crossings && indicators.crossings.length > 0 && (
+          <button type="button" className="cursor-pointer" onClick={() => setTab("crossings")}>
+            <CrossingBadge count={indicators.crossings.length} />
+          </button>
+        )}
         {showHistoryLink && (
           <Link
             className="text-sm text-primary underline-offset-4 hover:underline"
@@ -345,6 +363,8 @@ export function StudentTrackingPage() {
             <ScheduledFollowUpsPanel studentId={studentId} />
           </>
         )}
+
+        {tab === "crossings" && <StudentCrossingsTab data={indicators} error={indicatorsError} />}
 
         {tab === "evolution" && (
           <StudentPerformanceChart

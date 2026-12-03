@@ -431,6 +431,16 @@ export function canOpenIndicators(user: User | null): boolean {
 }
 
 /**
+ * The crossing readings outside screen 30 — the subtle badge in lists with
+ * names and in the student file (ClickUp 1dfd3mc4bgp, P30-DEC-61):
+ * Psicopedagogía and Dirección only. Mirror of
+ * `CrossingPolicy::viewReadings`; the server never sends them to a teacher.
+ */
+export function canSeeCrossingReadings(user: User | null): boolean {
+  return hasAnyRole(user, ["psychopedagogue", "director"])
+}
+
+/**
  * Screen 06 «Ajustes y PTP» (ClickUp 1dfd3mc4bgc): only Psicopedagogía enters
  * (P06-DEC-07). Mirror of `AccommodationPolicy::viewInbox`.
  */

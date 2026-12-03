@@ -3,10 +3,14 @@
 namespace App\Enums;
 
 /**
- * Where an indicator is shown (P30-IND-03 «Dónde se ve»). Only stored in this
- * delivery: the student file and group profile render it in the second one
- * (ClickUp 1dfd3mc4bgp). `cross_chart` decides whether it is offered as an
- * axis of «Gráfico de cruces».
+ * Where an indicator is shown (P30-IND-03 «Dónde se ve»; ClickUp 1dfd3mc4bgp):
+ *
+ * - `profile_*`: the «Cruces» tab of the student file — the band with its
+ *   meaning, a bar within the group, a bell curve, a line over time;
+ * - `group_*`: the group profile — bars per band, points without names;
+ * - `cross_chart`: offered first as an axis of «Gráfico de cruces».
+ *
+ * What each viewer gets is decided by IndicatorViews (IndicatorPolicy::viewResults).
  */
 enum IndicatorDisplayPlace: string
 {

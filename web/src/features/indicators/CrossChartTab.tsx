@@ -1,7 +1,15 @@
 import { useEffect, useState } from "react"
 import { SectionCard } from "@/components/ui/section-card"
-import { fetchChart, type ChartAxis, type ChartData, type ChartPoint, type IndicatorDataCatalog } from "./indicatorsApi"
-import { formatNumber, populationText, sourceLabel } from "./indicatorText"
+import {
+  fetchChart,
+  type ChartAxis,
+  type ChartData,
+  type ChartPoint,
+  type IndicatorDataCatalog,
+  type SubjectGrades,
+} from "./indicatorsApi"
+import { DEFAULT_GRADES, formatNumber, gradesText, populationText, sourceLabel } from "./indicatorText"
+import { GradeRuleFields } from "./GradeRuleFields"
 
 const WIDTH = 720
 const HEIGHT = 420
@@ -17,6 +25,9 @@ const PAD = 56
  * Indicators marked «Gráfico de cruces» come first; the other data can be
  * chosen too, so a Primaria subject read by level of progress has its own
  * axis of levels, in the scale's order (never turned into a number).
+ *
+ * A subject axis chooses which of its grades it reads, with the same five
+ * rules an indicator has (ClickUp 1dfd3mc4bgp, second delivery).
  */
 export function CrossChartTab({ catalog }: { catalog: IndicatorDataCatalog }) {
   const options = [
@@ -25,6 +36,8 @@ export function CrossChartTab({ catalog }: { catalog: IndicatorDataCatalog }) {
   ]
   const [x, setX] = useState(options[0] ? `${options[0].type}:${options[0].id}` : "")
   const [y, setY] = useState(options[1] ? `${options[1].type}:${options[1].id}` : "")
+  const [xGrades, setXGrades] = useState<SubjectGrades>(DEFAULT_GRADES)
+  const [yGrades, setYGrades] = useState<SubjectGrades>(DEFAULT_GRADES)
   const [groupId, setGroupId] = useState("")
   const [chart, setChart] = useState<ChartData | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -35,8 +48,8 @@ export function CrossChartTab({ catalog }: { catalog: IndicatorDataCatalog }) {
     const [xType, xId] = x.split(":")
     const [yType, yId] = y.split(":")
     fetchChart(
-      { type: xType as ChartAxis["type"], id: Number(xId) },
-      { type: yType as ChartAxis["type"], id: Number(yId) },
+      { type: xType as ChartAxis["type"], id: Number(xId), ...(xType === "subject" ? { grades: xGrades } : {}) },
+      { type: yType as ChartAxis["type"], id: Number(yId), ...(yType === "subject" ? { grades: yGrades } : {}) },
       groupId ? Number(groupId) : undefined,
     ).then(
       (data) => {
@@ -51,7 +64,7 @@ export function CrossChartTab({ catalog }: { catalog: IndicatorDataCatalog }) {
     return () => {
       cancelled = true
     }
-  }, [x, y, groupId])
+  }, [x, y, groupId, xGrades, yGrades])
 
   if (options.length < 2) {
     return (
@@ -84,8 +97,16 @@ export function CrossChartTab({ catalog }: { catalog: IndicatorDataCatalog }) {
     <SectionCard title="Gráfico de cruces">
       <div className="grid gap-4">
         <div className="grid gap-3 sm:grid-cols-3">
-          {select("Eje horizontal", x, setX)}
-          {select("Eje vertical", y, setY)}
+          <div className="grid content-start gap-2">
+            {select("Eje horizontal", x, setX)}
+            {x.startsWith("subject:") && (
+              <GradeRuleFields label="eje horizontal" grades={xGrades} onChange={setXGrades} />
+            )}
+          </div>
+          <div className="grid content-start gap-2">
+            {select("Eje vertical", y, setY)}
+            {y.startsWith("subject:") && <GradeRuleFields label="eje vertical" grades={yGrades} onChange={setYGrades} />}
+          </div>
           <label className="grid gap-1 text-sm font-medium">
             Grupo
             <select
@@ -153,7 +174,7 @@ function ticksOf(axis: ChartAxis, range: Range): { value: number; label: string 
 function pointTitle(point: ChartPoint, chart: ChartData): string {
   const part = (axis: ChartAxis, value: number, label: string | null, population: ChartPoint["x_population"]) => {
     const shown = axis.kind === "level" ? (label ?? "") : `${formatNumber(value)}${label ? ` (${label})` : ""}`
-    return `${axis.name ?? ""} ${shown}${population ? `, ${populationText(population)}` : ""}`
+    return `${axisName(axis)} ${shown}${population ? `, ${populationText(population)}` : ""}`
   }
   return [
     point.name,
@@ -161,6 +182,11 @@ function pointTitle(point: ChartPoint, chart: ChartData): string {
     part(chart.x, point.x, point.x_label, point.x_population),
     part(chart.y, point.y, point.y_label, point.y_population),
   ].join(" · ")
+}
+
+/** The axis's datum; a subject also says which grades it read. */
+function axisName(axis: ChartAxis): string {
+  return axis.type === "subject" && axis.grades ? `${axis.name ?? ""} (${gradesText(axis.grades)})` : (axis.name ?? "")
 }
 
 /**
@@ -232,7 +258,7 @@ function ScatterSvg({ chart }: { chart: ChartData }) {
           />
         ))}
         <text x={WIDTH / 2} y={HEIGHT - 12} textAnchor="middle" fontSize="12" className="fill-muted-foreground">
-          {chart.x.name}
+          {axisName(chart.x)}
         </text>
         <text
           x={14}
@@ -242,7 +268,7 @@ function ScatterSvg({ chart }: { chart: ChartData }) {
           transform={`rotate(-90 14 ${HEIGHT / 2})`}
           className="fill-muted-foreground"
         >
-          {chart.y.name}
+          {axisName(chart.y)}
         </text>
         {chart.points.map((point, index) => (
           <circle

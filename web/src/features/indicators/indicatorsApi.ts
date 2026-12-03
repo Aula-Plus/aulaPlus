@@ -192,6 +192,8 @@ export interface ChartAxis {
   type: SourceType
   id: number
   name: string | null
+  /** A subject axis: the grades it read. */
+  grades?: SubjectGrades | null
   kind: "number" | "level"
   scale: Scale | null
   cuts: number[]
@@ -293,9 +295,26 @@ export async function matchTemplateStudents(id: number, rows: TemplateRowIdentit
   return data.data.rows
 }
 
+/** A subject axis says which of its grades it reads (`x_grades[rule]`, `x_grades[category]`). */
+function gradesParams(axis: "x" | "y", ref: SourceRef): Record<string, string> {
+  if (ref.type !== "subject" || !ref.grades) return {}
+  return {
+    [`${axis}_grades[rule]`]: ref.grades.rule,
+    ...(ref.grades.category ? { [`${axis}_grades[category]`]: ref.grades.category } : {}),
+  }
+}
+
 export async function fetchChart(x: SourceRef, y: SourceRef, groupId?: number): Promise<ChartData> {
   const { data } = await api.get<{ data: ChartData }>("/api/v1/indicator-chart", {
-    params: { x_type: x.type, x_id: x.id, y_type: y.type, y_id: y.id, ...(groupId ? { group_id: groupId } : {}) },
+    params: {
+      x_type: x.type,
+      x_id: x.id,
+      ...gradesParams("x", x),
+      y_type: y.type,
+      y_id: y.id,
+      ...gradesParams("y", y),
+      ...(groupId ? { group_id: groupId } : {}),
+    },
   })
   return data.data
 }

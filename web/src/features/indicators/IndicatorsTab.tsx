@@ -31,6 +31,7 @@ import {
   sourceLabel,
   zPopulationLabels,
 } from "./indicatorText"
+import { DisplayPlacePreview } from "./DisplayPlacePreview"
 import { GradeRuleFields } from "./GradeRuleFields"
 import { indicatorSaveError } from "./saveErrors"
 
@@ -268,6 +269,11 @@ function IndicatorForm({
   function update(patch: Partial<IndicatorInput>) {
     setInput((current) => ({ ...current, ...patch }))
     setSummary(null)
+  }
+
+  /** Where it shows does not change the numbers: today's preview stays. */
+  function setPlaces(display_places: IndicatorDisplayPlace[]) {
+    setInput((current) => ({ ...current, display_places }))
   }
 
   function updateBand(index: number, patch: Partial<IndicatorBand>) {
@@ -572,27 +578,35 @@ function IndicatorForm({
 
         <fieldset className="grid gap-2">
           <legend className="text-sm font-medium">Dónde se ve</legend>
-          <div className="grid gap-1 sm:grid-cols-2">
+          <p className="text-xs text-muted-foreground">
+            Cada opción muestra cómo se va a ver y dónde, con las franjas que estás escribiendo.
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2">
             {DISPLAY_PLACES.map((place) => (
-              <label key={place} className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
+              <div key={place} className="grid gap-1">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={input.display_places.includes(place)}
+                    onChange={(event) =>
+                      setPlaces(
+                        event.target.checked
+                          ? [...input.display_places, place]
+                          : input.display_places.filter((candidate) => candidate !== place),
+                      )
+                    }
+                  />
+                  {displayPlaceLabels[place]}
+                </label>
+                <DisplayPlacePreview
+                  place={place}
+                  bands={input.bands}
+                  summary={summary}
                   checked={input.display_places.includes(place)}
-                  onChange={(event) =>
-                    update({
-                      display_places: event.target.checked
-                        ? [...input.display_places, place]
-                        : input.display_places.filter((candidate) => candidate !== place),
-                    })
-                  }
                 />
-                {displayPlaceLabels[place]}
-              </label>
+              </div>
             ))}
           </div>
-          <p className="text-xs text-muted-foreground">
-            En la ficha del alumno y en el perfil del grupo se muestra en una próxima entrega; hoy se guarda la elección.
-          </p>
         </fieldset>
 
         <fieldset className="grid gap-2">

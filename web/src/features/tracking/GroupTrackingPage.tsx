@@ -18,6 +18,7 @@ import type { Comment, CommentCategory, GroupTracking } from "@/types"
 import { CommentsPanel } from "./CommentsPanel"
 import { GroupAccommodationsSummary } from "./GroupAccommodationsSummary"
 import { GroupResourcesCard } from "@/features/resources/GroupResourcesCard"
+import { GroupIndicatorsSection } from "@/features/indicators/GroupIndicatorsSection"
 import { groupUpcomingPath } from "@/features/groups/upcomingApi"
 import { GroupOpenAlerts } from "./GroupOpenAlerts"
 import { GroupOverdueFollowUps } from "./GroupOverdueFollowUps"
@@ -142,6 +143,8 @@ export function GroupTrackingPage() {
       <GroupAccommodationsSummary groupId={group.id} />
 
       <GroupPerformanceChart groupId={group.id} studentCount={tracking.students.length} />
+
+      <GroupIndicatorsSection groupId={group.id} />
 
       <GroupResourcesCard groupId={group.id} />
 

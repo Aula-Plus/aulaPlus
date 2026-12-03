@@ -10,6 +10,7 @@ import * as scheduledFollowUpsApi from "./scheduledFollowUpsApi"
 import * as performanceApi from "./performanceApi"
 import * as subjectsApi from "@/features/subjects/subjectsApi"
 import * as reportFiles from "@/features/reports/openReportFile"
+import * as indicatorViewsApi from "@/features/indicators/indicatorViewsApi"
 import type { Accommodation, Role, StudentTracking } from "@/types"
 
 function baseTracking(): StudentTracking {
@@ -95,7 +96,7 @@ function renderPage(role: Role, userId = 1) {
   )
 }
 
-/** Switch to a profile tab once the page has loaded (the six tabs are always present). */
+/** Switch to a profile tab once the page has loaded (the seven tabs are always present). */
 async function openTab(name: string) {
   await userEvent.click(await screen.findByRole("tab", { name }))
 }
@@ -119,6 +120,7 @@ describe("StudentTrackingPage", () => {
       results: [],
       marks: [],
     })
+    vi.spyOn(indicatorViewsApi, "fetchStudentIndicators").mockResolvedValue({ indicators: [], crossings: null })
   })
 
   afterEach(() => {
@@ -875,7 +877,7 @@ describe("StudentTrackingPage", () => {
     expect(screen.queryByText(/tendencia:/i)).not.toBeInTheDocument()
   })
 
-  it("shows the six profile tabs, the team summary and support chips that lead to Ajustes (teacher)", async () => {
+  it("shows the seven profile tabs, the team summary and support chips that lead to Ajustes (teacher)", async () => {
     const tracking = baseTracking()
     tracking.team_summary = {
       strengths: "Buena comprensión oral.",
@@ -894,7 +896,8 @@ describe("StudentTrackingPage", () => {
 
     renderPage("teacher")
 
-    expect(await screen.findAllByRole("tab")).toHaveLength(6)
+    // Six tabs plus «Cruces» (ClickUp 1dfd3mc4bgp), the same for every role.
+    expect(await screen.findAllByRole("tab")).toHaveLength(7)
     expect(screen.getByText("Buena comprensión oral.")).toBeInTheDocument()
     // The old big "Ajustes vigentes"/"Barreras activas" stat cards are gone.
     expect(screen.queryByText("Barreras activas")).not.toBeInTheDocument()
@@ -1127,4 +1130,36 @@ describe("StudentTrackingPage", () => {
     // The profile stays on screen (a load error would replace it).
     expect(screen.getByRole("tab", { name: "Ajustes" })).toBeInTheDocument()
   })
+
+  it("shows Psicopedagogía the crossing badge and, in «Cruces», the reading with its rule; a teacher neither", async () => {
+    vi.spyOn(trackingApi, "fetchStudentTracking").mockResolvedValue(baseTracking())
+    vi.spyOn(trackingApi, "fetchStudentComments").mockResolvedValue([])
+    const fetch = vi.spyOn(indicatorViewsApi, "fetchStudentIndicators").mockResolvedValue({
+      indicators: [],
+      crossings: [
+        {
+          id: 2,
+          name: "Lectura baja",
+          reading: "El equipo mira la lectura de cerca.",
+          conditions: [{ source: { type: "indicator", id: 5, name: "Lectura" }, operator: "band", value: "Bajo", value_label: null }],
+        },
+      ],
+    })
+
+    const { unmount } = renderPage("psychopedagogue")
+    await userEvent.click(await screen.findByRole("button", { name: "Se cumple 1 lectura del colegio" }))
+    expect(screen.getByRole("tab", { name: "Cruces" })).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByText("«El equipo mira la lectura de cerca.»")).toBeInTheDocument()
+    expect(screen.getByText("Se cumplió: Indicador · Lectura en la franja «Bajo».")).toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledWith(3)
+    unmount()
+
+    fetch.mockResolvedValue({ indicators: [], crossings: null })
+    renderPage("teacher")
+    await openTab("Cruces")
+    expect(screen.queryByRole("button", { name: /lectura del colegio/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: "Lecturas que se cumplen" })).not.toBeInTheDocument()
+    expect(await screen.findByText(/todavía no abrieron ningún indicador a los docentes/)).toBeInTheDocument()
+  })
 })
+

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest"
 import { StudentsListPage } from "./StudentsListPage"
 import { AuthContext, type AuthContextValue } from "@/features/auth/AuthContext"
 import * as studentsApi from "./studentsApi"
+import * as indicatorViewsApi from "@/features/indicators/indicatorViewsApi"
 
 function renderList(role: "director" | "teacher" | "psychopedagogue") {
   const value: AuthContextValue = {
@@ -80,5 +81,27 @@ describe("StudentsListPage", () => {
 
     expect(await screen.findByText(/todavía no hay alumnos/i)).toBeInTheDocument()
     expect(screen.queryByRole("link", { name: /nuevo alumno/i })).not.toBeInTheDocument()
+  })
+
+  it("shows the subtle crossing badge to Psicopedagogía, and never asks for it as a teacher", async () => {
+    const currentYear = new Date().getFullYear()
+    const students = [
+      { id: 1, full_name: "Ana Gómez", photo_url: null, birth_date: null, enrollment_year: 2024, has_therapeutic_companion: false, groups: [{ id: 1, name: "5.°A", school_year: currentYear }] },
+      { id: 2, full_name: "Luis Díaz", photo_url: null, birth_date: null, enrollment_year: 2024, has_therapeutic_companion: false, groups: [{ id: 1, name: "5.°A", school_year: currentYear }] },
+    ]
+    vi.spyOn(studentsApi, "fetchStudents").mockResolvedValue(students)
+    const matches = vi.spyOn(indicatorViewsApi, "fetchCrossingMatches").mockResolvedValue(new Map([[1, 2]]))
+
+    const { unmount } = renderList("psychopedagogue")
+    expect(await screen.findByLabelText("Se cumplen 2 lecturas del colegio")).toBeInTheDocument()
+    expect(screen.getAllByText(/^Cruce/)).toHaveLength(1)
+    unmount()
+
+    matches.mockClear()
+    renderList("teacher")
+    expect(await screen.findByText("Luis Díaz")).toBeInTheDocument()
+    expect(matches).not.toHaveBeenCalled()
+    expect(screen.queryByText(/^Cruce/)).not.toBeInTheDocument()
+    vi.restoreAllMocks()
   })
 })

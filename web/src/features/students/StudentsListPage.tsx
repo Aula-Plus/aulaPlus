@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { Link, Outlet } from "react-router-dom"
 import { GraduationCap, Search } from "lucide-react"
 import { useAuth } from "@/features/auth/AuthContext"
-import { canManageStudents } from "@/lib/permissions"
+import { canManageStudents, canSeeCrossingReadings } from "@/lib/permissions"
+import { CrossingBadge } from "@/features/indicators/CrossingBadge"
+import { fetchCrossingMatches } from "@/features/indicators/indicatorViewsApi"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { EmptyState } from "@/components/ui/empty-state"
@@ -25,6 +27,10 @@ type SortKey = "name" | "group"
 export function StudentsListPage() {
   const { user } = useAuth()
   const canManage = canManageStudents(user)
+  // The subtle crossing badge (P30-DEC-61): a list with names, Psicopedagogía
+  // and Dirección only — the server refuses the matches to anyone else.
+  const showCrossings = canSeeCrossingReadings(user)
+  const [crossingCounts, setCrossingCounts] = useState<Map<number, number>>(new Map())
   const [students, setStudents] = useState<Student[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState("")
@@ -40,6 +46,21 @@ export function StudentsListPage() {
   useEffect(() => {
     loadStudents()
   }, [loadStudents])
+
+  useEffect(() => {
+    if (!showCrossings) return
+    let cancelled = false
+    fetchCrossingMatches().then(
+      (counts) => {
+        if (!cancelled) setCrossingCounts(counts)
+      },
+      // Without the badge the list still works.
+      () => undefined,
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [showCrossings])
 
   const currentYear = getCurrentSchoolYear()
 
@@ -154,7 +175,12 @@ export function StudentsListPage() {
                 const currentGroup = groupForYear(student)
                 return (
                   <TableRow key={student.id}>
-                    <TableCell className="pl-6 font-medium">{student.full_name}</TableCell>
+                    <TableCell className="pl-6 font-medium">
+                      {student.full_name}
+                      {showCrossings && (
+                        <CrossingBadge count={crossingCounts.get(student.id) ?? 0} className="ml-2 align-middle" />
+                      )}
+                    </TableCell>
                     <TableCell>{currentGroup?.name ?? "—"}</TableCell>
                     <TableCell className="pr-6 text-right">
                       <div className="flex items-center justify-end gap-2">
