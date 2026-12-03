@@ -42,6 +42,7 @@ import { IndicatorsPage } from "@/features/indicators/IndicatorsPage"
 import { NewClassPage } from "@/features/classes/NewClassPage"
 import { ClassProposalPage } from "@/features/classes/ClassProposalPage"
 import { ClassPage } from "@/features/classes/ClassPage"
+import { MyWorkPage } from "@/features/my-work/MyWorkPage"
 import { PsychopedagogySpacePage } from "@/features/psychopedagogy-space/PsychopedagogySpacePage"
 
 function App() {
@@ -194,6 +195,24 @@ function App() {
             element={
               <ProtectedLayout>
                 <ClassPage />
+              </ProtectedLayout>
+            }
+          />
+          {/* «Mis clases» and «Mis evaluaciones» (ClickUp 1dfd3mc6fjv): a
+              teacher's accumulated classes and assessments, with filters. */}
+          <Route
+            path="/mis-clases"
+            element={
+              <ProtectedLayout>
+                <MyWorkPage kind="classes" />
+              </ProtectedLayout>
+            }
+          />
+          <Route
+            path="/mis-evaluaciones"
+            element={
+              <ProtectedLayout>
+                <MyWorkPage kind="assessments" />
               </ProtectedLayout>
             }
           />
