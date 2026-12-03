@@ -121,6 +121,11 @@ class AccommodationController extends Controller
             $this->workflow->lockFresh($accommodation);
             Gate::forUser($user)->authorize('update', $accommodation);
 
+            // Who sees it in force before the edit (ClickUp 1dfd3mc4bgw): if
+            // the edit switches it on or widens it to another subject, the
+            // teachers who start seeing it are told, and only them.
+            $previousViewerIds = $this->notifier->currentViewerIds($accommodation);
+
             if ($accommodation->review_status?->isClosedUnconfirmed()) {
                 throw ValidationException::withMessages([
                     'accommodation' => 'A withdrawn or rejected proposal can no longer be edited.',
@@ -137,6 +142,9 @@ class AccommodationController extends Controller
                     $changedFields[] = 'subject_ids';
                 }
             }
+
+            $accommodation->unsetRelation('subjects');
+            $this->notifier->notifyNewViewers($accommodation, $user, $previousViewerIds);
 
             // The proposal's history says who changed what (field names only,
             // never content); an edit that changed nothing is not a step.
