@@ -228,3 +228,76 @@ it('skips disabled teacher accounts', function () {
     expect($teacher->notifications()->count())->toBe(1)
         ->and($otherTeacher->notifications()->count())->toBe(0);
 });
+
+// ── Delivery 2 (Eitán 14/11): switched on or widened to another subject ─────
+
+it('tells the teachers when an accommodation registered switched off is switched on, once', function () {
+    ['psycho' => $psycho, 'teacher' => $teacher, 'otherTeacher' => $otherTeacher, 'student' => $student, 'outsider' => $outsider] = noticesScenario();
+
+    Sanctum::actingAs($psycho);
+    $id = $this->postJson("/api/v1/students/{$student->id}/accommodations", noticeAccommodationPayload(['active' => false]))
+        ->assertCreated()->json('data.id');
+    expect($teacher->notifications()->count())->toBe(0);
+
+    $this->patchJson("/api/v1/accommodations/{$id}", noticeAccommodationPayload(['active' => true]))->assertOk();
+
+    foreach ([$teacher, $otherTeacher] as $recipient) {
+        $stored = $recipient->notifications()->sole();
+        expect($stored->type)->toBe(AccommodationConfirmedNotification::class)
+            ->and($stored->data)->toMatchArray(['type' => 'accommodation_confirmed', 'accommodation_id' => $id, 'student_id' => $student->id])
+            ->and(json_encode($stored->data))->not->toContain('Diagnóstico')->not->toContain('Tiempo extendido');
+    }
+    expect($outsider->notifications()->count())->toBe(0)
+        ->and($psycho->notifications()->count())->toBe(0);
+
+    // Off and on again: nobody gets a second notice for the same accommodation.
+    $this->patchJson("/api/v1/accommodations/{$id}", noticeAccommodationPayload(['active' => false]))->assertOk();
+    $this->patchJson("/api/v1/accommodations/{$id}", noticeAccommodationPayload(['active' => true]))->assertOk();
+
+    expect($teacher->notifications()->count())->toBe(1)
+        ->and($otherTeacher->notifications()->count())->toBe(1);
+});
+
+it('tells only the teacher of the new subject when an accommodation is widened to it', function () {
+    ['psycho' => $psycho, 'teacher' => $teacher, 'otherTeacher' => $otherTeacher, 'student' => $student, 'math' => $math, 'language' => $language] = noticesScenario();
+
+    Sanctum::actingAs($psycho);
+    $id = $this->postJson("/api/v1/students/{$student->id}/accommodations", noticeAccommodationPayload([
+        'subject_ids' => [$math->id],
+    ]))->assertCreated()->json('data.id');
+    expect($teacher->notifications()->count())->toBe(1)
+        ->and($otherTeacher->notifications()->count())->toBe(0);
+
+    $this->patchJson("/api/v1/accommodations/{$id}", noticeAccommodationPayload(['subject_ids' => [$math->id, $language->id]]))->assertOk();
+
+    expect($otherTeacher->notifications()->sole()->data)->toMatchArray(['accommodation_id' => $id])
+        // The math teacher already saw it: no second notice.
+        ->and($teacher->notifications()->count())->toBe(1);
+});
+
+it('does not notify when an accommodation in force is edited without reaching anyone new', function () {
+    ['psycho' => $psycho, 'teacher' => $teacher, 'otherTeacher' => $otherTeacher, 'student' => $student, 'math' => $math] = noticesScenario();
+
+    Sanctum::actingAs($psycho);
+    $id = $this->postJson("/api/v1/students/{$student->id}/accommodations", noticeAccommodationPayload())
+        ->assertCreated()->json('data.id');
+
+    // Narrowing to one subject, or editing its text, tells nobody.
+    $this->patchJson("/api/v1/accommodations/{$id}", noticeAccommodationPayload(['subject_ids' => [$math->id], 'focus_area' => 'Lectura']))->assertOk();
+
+    expect($teacher->notifications()->count())->toBe(1)
+        ->and($otherTeacher->notifications()->count())->toBe(1);
+});
+
+it('does not notify when an accommodation is switched on while it stays an open direction proposal', function () {
+    ['psycho' => $psycho, 'director' => $director, 'teacher' => $teacher, 'student' => $student] = noticesScenario();
+
+    Sanctum::actingAs($director);
+    $id = $this->postJson("/api/v1/students/{$student->id}/accommodations", noticeAccommodationPayload([
+        'review_due_date' => now()->addDays(7)->toDateString(),
+        'review_recipients' => 'role',
+    ]))->assertCreated()->json('data.id');
+    $this->patchJson("/api/v1/accommodations/{$id}", noticeAccommodationPayload(['focus_area' => 'Lectura']))->assertOk();
+
+    expect($teacher->notifications()->count())->toBe(0);
+});
