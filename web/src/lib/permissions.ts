@@ -450,6 +450,15 @@ export function canGenerateClasses(user: User | null): boolean {
   return isTeacher(user)
 }
 
+/**
+ * «Mis clases» and «Mis evaluaciones» (ClickUp 1dfd3mc6fjv): teachers only —
+ * Psicopedagogía and Dirección see them from the group and the student. The
+ * server enforces it (ClassSessionPolicy::listOwn, AssessmentPolicy::listOwn).
+ */
+export function canListOwnWork(user: User | null): boolean {
+  return isTeacher(user)
+}
+
 // ── Espacio de psicopedagogía (screen 10, ClickUp 1dfd3mc4bge) ──────────────
 
 /**

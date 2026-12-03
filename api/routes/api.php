@@ -52,6 +52,7 @@ use App\Http\Controllers\MaterialController;
 use App\Http\Controllers\MeetingSheetActionController;
 use App\Http\Controllers\MeetingSheetController;
 use App\Http\Controllers\MeetingSheetTypeController;
+use App\Http\Controllers\MyWorkController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\NumericGradeSettingsController;
 use App\Http\Controllers\OfficialScaleController;
@@ -531,6 +532,10 @@ Route::middleware('auth:sanctum')->group(function (): void {
         // Screens 14–15 (ClickUp 86e3jujh0): «Tus clases», one confirmed
         // class and its one-tap closing («Todo / Una parte / Nada»).
         Route::get('/my-classes', [ClassSessionController::class, 'index']);
+        // «Mis clases» and «Mis evaluaciones» (ClickUp 1dfd3mc6fjv): a
+        // teacher's accumulated classes and assessments, with filters.
+        Route::get('/my-class-sessions', [MyWorkController::class, 'classes']);
+        Route::get('/my-assessments', [MyWorkController::class, 'assessments']);
         Route::get('/class-sessions/{classSession}', [ClassSessionController::class, 'show'])->whereNumber('classSession');
         Route::post('/class-sessions/{classSession}/close', [ClassSessionController::class, 'close'])
             ->middleware('group.writable')
