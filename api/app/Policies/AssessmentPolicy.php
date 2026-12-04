@@ -56,6 +56,18 @@ class AssessmentPolicy
         return $user->hasRole(Role::Teacher->value);
     }
 
+    /**
+     * The assessments of a group (in its profile, «Programa y cobertura») and of a
+     * student (in their profile), with filters (ClickUp 1dfd3mc6fjv, delivery
+     * 2): Psicopedagogía and Dirección only, read-only. A teacher has «Mis
+     * evaluaciones» instead. Whether the group or student itself is
+     * visible is checked apart (GroupPolicy::view / StudentPolicy::view).
+     */
+    public function listSchoolWide(User $user): bool
+    {
+        return $user->hasAnyRole(Role::schoolWideValues());
+    }
+
     public function create(User $user): bool
     {
         return $user->hasRole(Role::Teacher->value);

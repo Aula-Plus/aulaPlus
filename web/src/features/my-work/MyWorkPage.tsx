@@ -1,33 +1,20 @@
 import { useEffect, useState } from "react"
-import { Link, useSearchParams } from "react-router-dom"
-import { Badge } from "@/components/ui/badge"
+import { useSearchParams } from "react-router-dom"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
-import { Label } from "@/components/ui/label"
 import { PageHeader } from "@/components/ui/page-header"
 import { SectionCard } from "@/components/ui/section-card"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { classPath, closingLabels } from "@/features/classes/classesApi"
-import { formatShortDate } from "@/lib/utils"
-import { assessmentTypeLabels, type AssessmentType } from "@/types"
+import { assessmentTypeLabels } from "@/types"
 import {
+  classStatusLabels,
   fetchMyAssessments,
   fetchMyClassSessions,
-  groupAssessmentsPath,
   type MyAssessmentRow,
   type MyClassRow,
   type MyWorkFilters,
   type MyWorkPage as MyWorkPageData,
 } from "./myWorkApi"
-
-const SELECT_CLASS =
-  "h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-
-const classStatusLabels: Record<MyClassRow["status"], string> = {
-  planned: "Confirmada",
-  delivered: "Dada",
-  cancelled: "Cancelada",
-}
+import { AssessmentsTable, ClassesTable, FilterSelect } from "./workTables"
 
 type Kind = "classes" | "assessments"
 
@@ -193,111 +180,6 @@ export function MyWorkPage({ kind }: { kind: Kind }) {
           </>
         )}
       </SectionCard>
-    </div>
-  )
-}
-
-function groupAndSubject(row: MyClassRow | MyAssessmentRow): string {
-  const group = row.group ? [row.group.name, row.group.grade].filter(Boolean).join(" · ") : null
-  return [row.subject?.name, group].filter(Boolean).join(" · ") || "—"
-}
-
-function ClassesTable({ rows }: { rows: MyClassRow[] }) {
-  return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Clase</TableHead>
-          <TableHead>Materia y grupo</TableHead>
-          <TableHead>Fecha</TableHead>
-          <TableHead>Estado</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {rows.map((row) => (
-          <TableRow key={row.id}>
-            <TableCell className="font-medium">
-              <Link className="text-primary underline-offset-2 hover:underline" to={classPath(row.id)}>
-                {row.title}
-              </Link>
-            </TableCell>
-            <TableCell>{groupAndSubject(row)}</TableCell>
-            <TableCell>{formatShortDate(row.date)}</TableCell>
-            <TableCell>
-              {row.status === "cancelled" ? (
-                <Badge>Cancelada</Badge>
-              ) : row.closing_result ? (
-                <Badge tone="success">Cerrada · {closingLabels[row.closing_result]}</Badge>
-              ) : (
-                <Badge tone="info">{classStatusLabels[row.status]}</Badge>
-              )}
-            </TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
-  )
-}
-
-function AssessmentsTable({ rows }: { rows: MyAssessmentRow[] }) {
-  return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Evaluación</TableHead>
-          <TableHead>Tipo</TableHead>
-          <TableHead>Materia y grupo</TableHead>
-          <TableHead>Fecha</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {rows.map((row) => (
-          <TableRow key={row.id}>
-            <TableCell className="font-medium">
-              {row.group ? (
-                <Link className="text-primary underline-offset-2 hover:underline" to={groupAssessmentsPath(row.group.id)}>
-                  {row.purpose || assessmentTypeLabels[row.type as AssessmentType]}
-                </Link>
-              ) : (
-                row.purpose || assessmentTypeLabels[row.type as AssessmentType]
-              )}
-            </TableCell>
-            <TableCell>{assessmentTypeLabels[row.type as AssessmentType]}</TableCell>
-            <TableCell>{groupAndSubject(row)}</TableCell>
-            <TableCell>{formatShortDate(row.administered_at)}</TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
-  )
-}
-
-function FilterSelect({
-  id,
-  label,
-  value,
-  onChange,
-  options,
-  all,
-}: {
-  id: string
-  label: string
-  value: string
-  onChange: (value: string) => void
-  options: { value: string; label: string }[]
-  all: string
-}) {
-  return (
-    <div className="grid gap-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <select id={id} className={SELECT_CLASS} value={value} onChange={(event) => onChange(event.target.value)}>
-        <option value="">{all}</option>
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
     </div>
   )
 }

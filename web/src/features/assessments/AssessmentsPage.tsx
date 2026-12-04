@@ -5,7 +5,7 @@ import { z } from "zod"
 import { useParams, useSearchParams } from "react-router-dom"
 import { ChevronDown, ClipboardList } from "lucide-react"
 import { useAuth } from "@/features/auth/AuthContext"
-import { canManageAssessments } from "@/lib/permissions"
+import { canManageAssessments, isSchoolWideStaff } from "@/lib/permissions"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { EmptyState } from "@/components/ui/empty-state"
@@ -24,7 +24,7 @@ import { useCreationJourney } from "@/features/tracking/creationJourney"
 import * as assessmentsApi from "./assessmentsApi"
 import { AssessmentResultsEditor } from "./AssessmentResultsEditor"
 import { FollowButton } from "@/features/calendar/FollowButton"
-import { FROM_MY_ASSESSMENTS, MY_ASSESSMENTS_PATH } from "@/features/my-work/myWorkApi"
+import { FROM_MY_ASSESSMENTS, MY_ASSESSMENTS_PATH, groupWorkPath } from "@/features/my-work/myWorkApi"
 
 const ASSESSMENT_TYPES = Object.keys(assessmentTypeLabels) as [AssessmentType, ...AssessmentType[]]
 
@@ -64,6 +64,14 @@ export function AssessmentsPage() {
   const fromMyAssessments = searchParams.get("desde") === FROM_MY_ASSESSMENTS
   const groupId = Number(id)
   const { user } = useAuth()
+  // «Volver»: from «Mis evaluaciones», back there; Psicopedagogía and
+  // Dirección go back to the group's classes and assessments (ClickUp
+  // 1dfd3mc6fjv, delivery 2); otherwise to the group profile.
+  const back = fromMyAssessments
+    ? { to: MY_ASSESSMENTS_PATH, label: "Mis evaluaciones" }
+    : isSchoolWideStaff(user)
+      ? { to: groupWorkPath(groupId, "assessments"), label: "Clases y evaluaciones del grupo" }
+      : { to: `/clases/${groupId}/seguimiento`, label: "Volver al perfil del grupo" }
 
   const [group, setGroup] = useState<Group | null>(null)
   const [students, setStudents] = useState<GroupTrackingStudent[]>([])
@@ -178,8 +186,8 @@ export function AssessmentsPage() {
   return (
     <div className="grid gap-6">
       <PageHeader
-        backTo={fromMyAssessments ? MY_ASSESSMENTS_PATH : `/clases/${groupId}/seguimiento`}
-        backLabel={fromMyAssessments ? "Mis evaluaciones" : "Volver al perfil del grupo"}
+        backTo={back.to}
+        backLabel={back.label}
         title={`Evaluaciones — ${group.name}`}
       />
 

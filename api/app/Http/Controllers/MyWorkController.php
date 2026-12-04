@@ -7,6 +7,7 @@ use App\Models\Assessment;
 use App\Models\ClassSession;
 use App\Models\Group;
 use App\Models\SchoolGrade;
+use App\Models\Student;
 use App\Models\Subject;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -18,6 +19,9 @@ use Illuminate\Pagination\LengthAwarePaginator;
  * «Mis clases» and «Mis evaluaciones» (ClickUp 1dfd3mc6fjv, delivery 1): every
  * class and assessment of a teacher, accumulated, with filters by group,
  * «generación» (the group's grade), subject and status or assessment type.
+ * Delivery 2 adds the same lists for Psicopedagogía and Dirección (read-only):
+ * the ones of a group, in its profile, and the ones of a student, in their
+ * profile (ClassSessionPolicy::listSchoolWide / AssessmentPolicy::listSchoolWide).
  *
  * Ownership is the same as elsewhere: a class is the teacher's when they lead
  * its group for its subject (ClassSessionController::index,
@@ -33,14 +37,69 @@ class MyWorkController extends Controller
     {
         $this->authorize('listOwn', ClassSession::class);
 
-        $user = $request->user();
-        $own = fn (): Builder => $this->ownClasses($user);
+        return $this->listClasses($request, fn (): Builder => $this->ownClasses($request->user()));
+    }
 
-        $page = $own()
-            ->with(['group:id,name,school_grade_id', 'group.schoolGrade:id,label', 'subject:id,name'])
-            ->when($request->validated('group_id'), fn (Builder $q, $id) => $q->where('group_id', $id))
-            ->when($request->validated('subject_id'), fn (Builder $q, $id) => $q->where('subject_id', $id))
-            ->when($request->validated('school_grade_id'), fn (Builder $q, $id) => $q->whereHas('group', fn (Builder $g) => $g->where('school_grade_id', $id)))
+    /** GET /my-assessments */
+    public function assessments(ListMyWorkRequest $request): JsonResponse
+    {
+        $this->authorize('listOwn', Assessment::class);
+
+        $userId = $request->user()->id;
+
+        return $this->listAssessments($request, fn (): Builder => Assessment::query()->where('teacher_id', $userId));
+    }
+
+    /** GET /groups/{group}/work/class-sessions (delivery 2: Psicopedagogía and Dirección) */
+    public function groupClasses(ListMyWorkRequest $request, Group $group): JsonResponse
+    {
+        $this->authorize('view', $group);
+        $this->authorize('listSchoolWide', ClassSession::class);
+
+        return $this->listClasses($request, fn (): Builder => ClassSession::query()->where('group_id', $group->id));
+    }
+
+    /** GET /groups/{group}/work/assessments (delivery 2: Psicopedagogía and Dirección) */
+    public function groupAssessments(ListMyWorkRequest $request, Group $group): JsonResponse
+    {
+        $this->authorize('view', $group);
+        $this->authorize('listSchoolWide', Assessment::class);
+
+        return $this->listAssessments($request, fn (): Builder => Assessment::query()->where('group_id', $group->id));
+    }
+
+    /**
+     * GET /students/{student}/work/class-sessions (delivery 2): the classes
+     * «asociadas a ese alumno» are those of every group the student has been
+     * in (group_student, any year).
+     */
+    public function studentClasses(ListMyWorkRequest $request, Student $student): JsonResponse
+    {
+        $this->authorize('view', $student);
+        $this->authorize('listSchoolWide', ClassSession::class);
+
+        $groupIds = $this->studentGroupIds($student);
+
+        return $this->listClasses($request, fn (): Builder => ClassSession::query()->whereIn('group_id', $groupIds));
+    }
+
+    /** GET /students/{student}/work/assessments (delivery 2): the assessments of the student's groups. */
+    public function studentAssessments(ListMyWorkRequest $request, Student $student): JsonResponse
+    {
+        $this->authorize('view', $student);
+        $this->authorize('listSchoolWide', Assessment::class);
+
+        $groupIds = $this->studentGroupIds($student);
+
+        return $this->listAssessments($request, fn (): Builder => Assessment::query()->whereIn('group_id', $groupIds));
+    }
+
+    /**
+     * @param  callable(): Builder<ClassSession>  $base
+     */
+    protected function listClasses(ListMyWorkRequest $request, callable $base): JsonResponse
+    {
+        $page = $this->applyCommonFilters($request, $base())
             ->when($request->validated('status'), fn (Builder $q, $status) => $q->where('status', $status))
             ->orderByDesc('date')
             ->orderByDesc('id')
@@ -54,22 +113,15 @@ class MyWorkController extends Controller
             'closing_result' => $class->closing_result?->value,
             'group' => $this->groupRef($class->group),
             'subject' => $class->subject ? ['id' => $class->subject->id, 'name' => $class->subject->name] : null,
-        ], $this->filterOptions($own()));
+        ], $this->filterOptions($base()));
     }
 
-    /** GET /my-assessments */
-    public function assessments(ListMyWorkRequest $request): JsonResponse
+    /**
+     * @param  callable(): Builder<Assessment>  $base
+     */
+    protected function listAssessments(ListMyWorkRequest $request, callable $base): JsonResponse
     {
-        $this->authorize('listOwn', Assessment::class);
-
-        $user = $request->user();
-        $own = fn (): Builder => Assessment::query()->where('teacher_id', $user->id);
-
-        $page = $own()
-            ->with(['group:id,name,school_grade_id', 'group.schoolGrade:id,label', 'subject:id,name'])
-            ->when($request->validated('group_id'), fn (Builder $q, $id) => $q->where('group_id', $id))
-            ->when($request->validated('subject_id'), fn (Builder $q, $id) => $q->where('subject_id', $id))
-            ->when($request->validated('school_grade_id'), fn (Builder $q, $id) => $q->whereHas('group', fn (Builder $g) => $g->where('school_grade_id', $id)))
+        $page = $this->applyCommonFilters($request, $base())
             ->when($request->validated('type'), fn (Builder $q, $type) => $q->where('type', $type))
             ->orderByRaw('administered_at desc nulls last')
             ->orderByDesc('id')
@@ -82,7 +134,35 @@ class MyWorkController extends Controller
             'administered_at' => $assessment->administered_at?->toDateString(),
             'group' => $this->groupRef($assessment->group),
             'subject' => $assessment->subject ? ['id' => $assessment->subject->id, 'name' => $assessment->subject->name] : null,
-        ], $this->filterOptions($own()));
+        ], $this->filterOptions($base()));
+    }
+
+    /**
+     * Group, «generación» and subject filters, shared by every list.
+     *
+     * @template TModel of ClassSession|Assessment
+     *
+     * @param  Builder<TModel>  $query
+     * @return Builder<TModel>
+     */
+    protected function applyCommonFilters(ListMyWorkRequest $request, Builder $query): Builder
+    {
+        return $query
+            ->with(['group:id,name,school_grade_id', 'group.schoolGrade:id,label', 'subject:id,name'])
+            ->when($request->validated('group_id'), fn (Builder $q, $id) => $q->where('group_id', $id))
+            ->when($request->validated('subject_id'), fn (Builder $q, $id) => $q->where('subject_id', $id))
+            ->when($request->validated('school_grade_id'), fn (Builder $q, $id) => $q->whereHas('group', fn (Builder $g) => $g->where('school_grade_id', $id)));
+    }
+
+    /**
+     * The ids of every group the student has been in (any school year). The
+     * groups go through the school scope, so only the caller's school counts.
+     *
+     * @return list<int>
+     */
+    protected function studentGroupIds(Student $student): array
+    {
+        return $student->groups()->pluck('groups.id')->map(fn ($id): int => (int) $id)->unique()->values()->all();
     }
 
     /**

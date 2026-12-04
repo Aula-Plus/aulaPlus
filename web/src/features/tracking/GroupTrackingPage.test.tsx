@@ -9,6 +9,7 @@ import * as performanceApi from "./performanceApi"
 import * as followUpsApi from "./scheduledFollowUpsApi"
 import * as resourcesApi from "@/features/resources/resourcesApi"
 import * as upcomingApi from "@/features/groups/upcomingApi"
+import * as myWorkApi from "@/features/my-work/myWorkApi"
 import type { GroupTracking, Role } from "@/types"
 
 const DOT = "Tiene ajuste vigente, PTP o acompañante"
@@ -95,6 +96,16 @@ describe("GroupTrackingPage", () => {
         },
       ],
       assessments: [],
+    })
+    vi.spyOn(myWorkApi, "fetchScopedClassSessions").mockResolvedValue({
+      data: [],
+      meta: { current_page: 1, last_page: 1, per_page: 25, total: 0 },
+      filters: { groups: [], grades: [], subjects: [] },
+    })
+    vi.spyOn(myWorkApi, "fetchScopedAssessments").mockResolvedValue({
+      data: [],
+      meta: { current_page: 1, last_page: 1, per_page: 25, total: 0 },
+      filters: { groups: [], grades: [], subjects: [] },
     })
   })
 
@@ -223,6 +234,25 @@ describe("GroupTrackingPage", () => {
     await screen.findByText("Perfil del grupo — 3° A")
     expect(screen.getByRole("tab", { name: "Programa y cobertura" })).toHaveAttribute("aria-selected", "true")
     expect(await screen.findByText("Próximas evaluaciones")).toBeInTheDocument()
+  })
+
+  it("lists every class and assessment of the group in «Programa y cobertura» for Psicopedagogía and Dirección (ClickUp 1dfd3mc6fjv)", async () => {
+    vi.spyOn(trackingApi, "fetchGroupTracking").mockResolvedValue(tracking())
+
+    renderPage("director", "/clases/1/seguimiento?solapa=programa&ver=evaluaciones")
+
+    expect(await screen.findByText("Todavía no hay evaluaciones de este grupo.")).toBeInTheDocument()
+    expect(myWorkApi.fetchScopedAssessments).toHaveBeenCalledWith({ kind: "group", id: 1 }, {})
+  })
+
+  it("leaves that list out for a teacher, who has «Mis clases» instead", async () => {
+    vi.spyOn(trackingApi, "fetchGroupTracking").mockResolvedValue(teacherTracking())
+
+    renderPage("teacher", "/clases/1/seguimiento?solapa=programa")
+
+    expect(await screen.findByText("Próximas evaluaciones")).toBeInTheDocument()
+    expect(screen.queryByText("Clases y evaluaciones")).not.toBeInTheDocument()
+    expect(myWorkApi.fetchScopedClassSessions).not.toHaveBeenCalled()
   })
 
   it("keeps «Recursos disponibles» visible when empty, with where to add the first one", async () => {
