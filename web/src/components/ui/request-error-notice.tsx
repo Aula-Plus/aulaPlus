@@ -16,8 +16,9 @@ interface RequestErrorNoticeProps {
 
 /**
  * Notice for a failed request (see `lib/requestError.ts`). Offers «Probar de
- * nuevo» for a lost connection or our failure, and the link to «Ayuda y
- * sugerencias» (default option «Algo no funciona») only for our failure.
+ * nuevo» for a lost connection, an ended session or our failure, and the link
+ * to «Ayuda y sugerencias» (default option «Algo no funciona») only for our
+ * failure. Both links open in a new tab, so what the person wrote stays here.
  */
 export function RequestErrorNotice({ error, message, onRetry, className }: RequestErrorNoticeProps) {
   const location = useLocation()
@@ -25,13 +26,23 @@ export function RequestErrorNotice({ error, message, onRetry, className }: Reque
   return (
     <div role="alert" className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-destructive", className)}>
       <span>{message ?? requestErrorMessages[error.kind]}</span>
+      {error.kind === "session_expired" && (
+        <a href="/login" target="_blank" rel="noreferrer" className="underline underline-offset-4">
+          Volver a entrar (en otra pestaña)
+        </a>
+      )}
       {onRetry && canRetry(error.kind) && (
         <Button type="button" variant="outline" size="sm" onClick={onRetry}>
           Probar de nuevo
         </Button>
       )}
       {isOurFailure(error.kind) && (
-        <Link to="/ayuda" state={{ from: location.pathname }} className="underline underline-offset-4">
+        <Link
+          to={`/ayuda?desde=${encodeURIComponent(location.pathname)}`}
+          target="_blank"
+          rel="noreferrer"
+          className="underline underline-offset-4"
+        >
           Si sigue pasando, avisanos
         </Link>
       )}

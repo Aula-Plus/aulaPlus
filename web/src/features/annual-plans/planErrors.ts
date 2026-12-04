@@ -22,5 +22,8 @@ export function createPlanError(err: unknown): string {
   if (errors.curricular_framework_id) {
     return "Ese marco curricular ya no está disponible para el colegio."
   }
+  if (errors.year) {
+    return "Escribí el año del programa, entre 2000 y 2100."
+  }
   return "No pudimos crear el programa. Probá de nuevo."
 }

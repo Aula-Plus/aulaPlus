@@ -32,6 +32,8 @@ describe("describeRequestError", () => {
     [403, "forbidden"],
     [404, "not_found"],
     [413, "too_large"],
+    [401, "session_expired"],
+    [419, "session_expired"],
     [429, "rate_limited"],
     [500, "server"],
     [503, "server"],

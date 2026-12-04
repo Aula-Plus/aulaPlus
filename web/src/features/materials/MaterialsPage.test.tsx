@@ -273,6 +273,60 @@ describe("MaterialsPage", () => {
       expect(materialsApi.uploadMaterial).not.toHaveBeenCalled()
     })
 
+    it("says a file just over the limit weighs more than 20 MB (one decimal, rounded up)", async () => {
+      const file = pdf()
+      Object.defineProperty(file, "size", { value: 20 * 1024 * 1024 + 1 })
+      await fillUpload(file)
+      await user.click(screen.getByRole("button", { name: "Guardar en mis materiales" }))
+
+      expect(
+        screen.getByText("El archivo pesa 20,1 MB y el máximo es 20 MB. Probá con uno más liviano o dividilo en partes."),
+      ).toBeInTheDocument()
+      expect(materialsApi.uploadMaterial).not.toHaveBeenCalled()
+    })
+
+    it("says an empty file is empty, not that its type is wrong", async () => {
+      await fillUpload(new File([], "vacio.pdf", { type: "application/pdf" }))
+      await user.click(screen.getByRole("button", { name: "Guardar en mis materiales" }))
+
+      expect(screen.getByText("El archivo está vacío. Elegí otro archivo.")).toBeInTheDocument()
+      expect(materialsApi.uploadMaterial).not.toHaveBeenCalled()
+    })
+
+    it("never shows the server's own text: an English 404 reads in Spanish", async () => {
+      vi.mocked(materialsApi.uploadMaterial).mockRejectedValue(
+        failure(404, { message: "The route api/v1/materials could not be found." }),
+      )
+      await fillUpload(pdf())
+      await user.click(screen.getByRole("button", { name: "Guardar en mis materiales" }))
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("Eso ya no está disponible. Recargá la página.")
+      expect(screen.queryByText(/could not be found/)).not.toBeInTheDocument()
+    })
+
+    it("names the field in Spanish when the server refuses another field in English", async () => {
+      vi.mocked(materialsApi.uploadMaterial).mockRejectedValue(
+        failure(422, { errors: { title: ["The title field must not be greater than 200 characters."] } }),
+      )
+      await fillUpload(pdf())
+      await user.click(screen.getByRole("button", { name: "Guardar en mis materiales" }))
+
+      expect(await screen.findByText("Escribí un título de hasta 200 caracteres.")).toBeInTheDocument()
+      expect(screen.queryByText(/must not be greater/)).not.toBeInTheDocument()
+    })
+
+    it("says the session ended (419), offers to sign in again in another tab and keeps what was filled", async () => {
+      vi.mocked(materialsApi.uploadMaterial).mockRejectedValueOnce(failure(419, { message: "CSRF token mismatch." }))
+      await fillUpload(pdf())
+      await user.click(screen.getByRole("button", { name: "Guardar en mis materiales" }))
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("Tu sesión se cerró.")
+      expect(screen.queryByText(/CSRF/)).not.toBeInTheDocument()
+      expect(screen.getByRole("link", { name: "Volver a entrar (en otra pestaña)" })).toHaveAttribute("target", "_blank")
+      expect(screen.getByRole("button", { name: "Probar de nuevo" })).toBeInTheDocument()
+      expect(screen.getByLabelText("Título")).toHaveValue("Fracciones equivalentes")
+    })
+
     it("rejects a type that is not accepted, naming its extension", async () => {
       await fillUpload(new File(["PK"], "trabajos.ZIP", { type: "application/zip" }))
       await user.click(screen.getByRole("button", { name: "Guardar en mis materiales" }))

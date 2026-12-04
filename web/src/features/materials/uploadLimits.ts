@@ -27,13 +27,15 @@ function extensionOf(name: string): string | null {
 
 /** Why the file can't be uploaded, or null when it looks fine. */
 export function uploadFileProblem(file: File): string | null {
+  if (file.size === 0) return "El archivo está vacío. Elegí otro archivo."
   const extension = extensionOf(file.name)
   if (extension === null) return NOT_ACCEPTED_MESSAGE
   if (!UPLOAD_EXTENSIONS.includes(extension)) {
     return `Los archivos .${extension} no se pueden subir. ${ACCEPTED_TEXT}`
   }
   if (file.size > UPLOAD_MAX_BYTES) {
-    const megabytes = Math.ceil(file.size / (1024 * 1024))
+    // One decimal, rounded up, so a file just over the limit never reads as «20 MB».
+    const megabytes = (Math.ceil((file.size / (1024 * 1024)) * 10) / 10).toLocaleString("es-UY")
     return `El archivo pesa ${megabytes} MB y el máximo es ${UPLOAD_MAX_MEGABYTES} MB. Probá con uno más liviano o dividilo en partes.`
   }
   return null

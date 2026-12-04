@@ -104,6 +104,25 @@ function serverMessage(err: unknown): string | undefined {
   return firstError ?? response.data?.message
 }
 
+/**
+ * Spanish text for a refused upload field. The server's own texts are never
+ * shown: Laravel's defaults come in English (APP_LOCALE=en).
+ */
+function uploadFieldMessage(fieldErrors: Record<string, string[]>): string {
+  const fields = Object.keys(fieldErrors)
+  if (fields.some((field) => field === "group_id" || field === "subject_id")) {
+    return "Elegí un grupo y una materia en los que trabajes."
+  }
+  if (fields.includes("title")) return "Escribí un título de hasta 200 caracteres."
+  if (fields.includes("type")) return "Elegí el tipo de material."
+  if (fields.some((field) => field.startsWith("tags"))) return "Usá hasta 10 etiquetas, de hasta 40 caracteres cada una y sin repetir."
+  if (fields.some((field) => field.startsWith("curricular_item_ids"))) return "Elegí elementos del programa de esta materia."
+  if (fields.includes("confirm_no_student_data")) {
+    return "Para proponerlo al catálogo, confirmá que revisaste que no tenga datos de alumnos."
+  }
+  return "Revisá los datos del formulario."
+}
+
 /** «none» is the «Sin grado» folder in the URL and the selects. */
 function gradeKey(id: number | null): string {
   return id === null ? "none" : String(id)
@@ -859,15 +878,13 @@ function UploadForm({
       } else if (info.kind === "validation" && info.fieldErrors.file) {
         setFileError(serverFileMessage(info.fieldErrors.file))
       } else if (info.kind === "validation") {
-        setError(serverMessage(err) ?? "No pudimos guardar el material.")
+        setError(uploadFieldMessage(info.fieldErrors))
       } else if (info.kind === "forbidden") {
         setRequestError({
           info,
           message: "No tenés permiso para subir materiales a ese grupo y materia. Si deberías poder, pedíselo a Dirección.",
           publish,
         })
-      } else if (info.kind === "not_found" || info.kind === "unknown") {
-        setRequestError({ info, message: serverMessage(err), publish })
       } else {
         setRequestError({ info, publish })
       }

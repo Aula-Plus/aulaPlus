@@ -344,7 +344,7 @@ describe("AssessmentsPage", () => {
       await confirmDelete()
 
       expect(await screen.findByRole("alert")).toHaveTextContent(
-        "No tenés permiso para eliminar esta evaluación. Si deberías poder, pedíselo a Dirección.",
+        "No podés eliminar esta evaluación: solo puede hacerlo quien la cargó.",
       )
       expect(screen.queryByRole("button", { name: "Probar de nuevo" })).not.toBeInTheDocument()
       expect(screen.getByText("Evaluaciones cargadas")).toBeInTheDocument()

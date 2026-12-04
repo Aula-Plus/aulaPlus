@@ -16,7 +16,9 @@ import { isAxiosError } from "axios"
  *     to offer «Probar de nuevo» and the link to «Ayuda y sugerencias».
  *
  * The person's own errors (validation, forbidden, not_found, too_large) tell
- * them what to do, never send them to support. `offline` is the person's
+ * them what to do, never send them to support. Never show the server's own
+ * text: it may be in English. `session_expired` (401/419) offers to sign in
+ * again in another tab and then «Probar de nuevo», so nothing written is lost. `offline` is the person's
  * connection; `unreachable` (online but Aula+ didn't answer) and `server` are
  * ours.
  */
@@ -25,6 +27,7 @@ export type RequestErrorKind =
   | "forbidden"
   | "not_found"
   | "too_large"
+  | "session_expired"
   | "rate_limited"
   | "server"
   | "offline"
@@ -48,6 +51,7 @@ export const requestErrorMessages: Record<RequestErrorKind, string> = {
   forbidden: "No tenés permiso para hacer esto. Si deberías poder, pedíselo a Dirección.",
   not_found: "Eso ya no está disponible. Recargá la página.",
   too_large: "Lo que mandaste es demasiado grande.",
+  session_expired: "Tu sesión se cerró.",
   rate_limited: "Se hicieron muchos pedidos seguidos. Probá de nuevo en un rato.",
   server: "Algo falló de nuestro lado.",
   offline: "No hay conexión a internet. Revisá tu conexión y probá de nuevo.",
@@ -57,7 +61,7 @@ export const requestErrorMessages: Record<RequestErrorKind, string> = {
 
 /** Kinds where trying again the same request can work. */
 export function canRetry(kind: RequestErrorKind): boolean {
-  return kind === "offline" || kind === "unreachable" || kind === "server"
+  return kind === "offline" || kind === "unreachable" || kind === "server" || kind === "session_expired"
 }
 
 /** Kinds that are our failure, so the person may want to tell us. */
@@ -70,6 +74,9 @@ function kindForStatus(status: number): RequestErrorKind {
   if (status === 403) return "forbidden"
   if (status === 404) return "not_found"
   if (status === 413) return "too_large"
+  // 401: not signed in anymore; 419: Laravel's CSRF check failed, which is what
+  // a session that ended looks like to a form that was already open.
+  if (status === 401 || status === 419) return "session_expired"
   if (status === 429) return "rate_limited"
   if (status >= 500) return "server"
   return "unknown"

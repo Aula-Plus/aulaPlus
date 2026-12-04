@@ -186,7 +186,8 @@ export function AssessmentsPage() {
 
   function deleteErrorMessage(info: RequestErrorInfo): string | undefined {
     if (info.kind === "forbidden") {
-      return "No tenés permiso para eliminar esta evaluación. Si deberías poder, pedíselo a Dirección."
+      // Only whoever loaded it can delete it (AssessmentPolicy::delete), not even Dirección.
+      return "No podés eliminar esta evaluación: solo puede hacerlo quien la cargó."
     }
     if (info.kind === "server") return "No pudimos eliminar la evaluación: algo falló de nuestro lado."
     if (info.kind === "validation" || info.kind === "unknown") return "No pudimos eliminar la evaluación. Probá de nuevo."

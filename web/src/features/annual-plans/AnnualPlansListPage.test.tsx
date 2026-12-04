@@ -116,6 +116,22 @@ describe("AnnualPlansListPage, creating a plan", () => {
     expect(screen.queryByText(/Ya tenés/)).not.toBeInTheDocument()
   })
 
+  it("says the year is missing instead of offering to try again", async () => {
+    vi.mocked(annualPlansApi.createAnnualPlan).mockRejectedValue(
+      Object.assign(new Error("422"), {
+        isAxiosError: true,
+        response: { status: 422, data: { errors: { year: ["The year field is required."] } } },
+      }),
+    )
+    renderPage()
+    await userEvent.selectOptions(await screen.findByLabelText("Grupo y materia"), "5:3")
+    await userEvent.clear(screen.getByLabelText("Año"))
+    await userEvent.click(screen.getByRole("button", { name: "Crear programa" }))
+
+    expect(await screen.findByText("Escribí el año del programa, entre 2000 y 2100.")).toBeInTheDocument()
+    expect(screen.queryByText(/Probá de nuevo/)).not.toBeInTheDocument()
+  })
+
   it("offers «Probar de nuevo» on our failure and repeats the same request", async () => {
     vi.mocked(annualPlansApi.createAnnualPlan)
       .mockRejectedValueOnce(Object.assign(new Error("500"), { isAxiosError: true, response: { status: 500 } }))

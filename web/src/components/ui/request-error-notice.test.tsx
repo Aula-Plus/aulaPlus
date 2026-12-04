@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
+import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { describe, expect, it, vi } from "vitest"
 import type { RequestErrorInfo, RequestErrorKind } from "@/lib/requestError"
 import { RequestErrorNotice } from "./request-error-notice"
@@ -9,16 +9,10 @@ function info(kind: RequestErrorKind): RequestErrorInfo {
   return { kind, status: null, fieldErrors: {} }
 }
 
-function HelpPage() {
-  const location = useLocation()
-  return <p>Ayuda desde {(location.state as { from?: string } | null)?.from}</p>
-}
-
 function renderNotice(props: Parameters<typeof RequestErrorNotice>[0], path = "/grupos/12/evaluaciones") {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="/ayuda" element={<HelpPage />} />
         <Route path="*" element={<RequestErrorNotice {...props} />} />
       </Routes>
     </MemoryRouter>,
@@ -38,7 +32,7 @@ describe("RequestErrorNotice", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("No tenés permiso para eliminar esta evaluación.")
   })
 
-  it.each(["offline", "unreachable", "server"] as const)("offers «Probar de nuevo» for %s", async (kind) => {
+  it.each(["offline", "unreachable", "server", "session_expired"] as const)("offers «Probar de nuevo» for %s", async (kind) => {
     const onRetry = vi.fn()
     renderNotice({ error: info(kind), onRetry })
 
@@ -62,15 +56,30 @@ describe("RequestErrorNotice", () => {
     expect(screen.queryByRole("button", { name: "Probar de nuevo" })).not.toBeInTheDocument()
   })
 
-  it.each(["unreachable", "server"] as const)("links to Ayuda with the current screen for %s", async (kind) => {
-    renderNotice({ error: info(kind) })
+  it.each(["unreachable", "server"] as const)(
+    "links to Ayuda in a new tab, with the current screen, for %s",
+    (kind) => {
+      renderNotice({ error: info(kind) })
 
-    await userEvent.click(screen.getByRole("link", { name: "Si sigue pasando, avisanos" }))
+      const link = screen.getByRole("link", { name: "Si sigue pasando, avisanos" })
+      // A new tab: going to Ayuda never throws away what the person wrote here.
+      expect(link).toHaveAttribute("target", "_blank")
+      expect(link).toHaveAttribute("href", "/ayuda?desde=%2Fgrupos%2F12%2Fevaluaciones")
+    },
+  )
 
-    expect(screen.getByText("Ayuda desde /grupos/12/evaluaciones")).toBeInTheDocument()
+  it("says the session ended and offers to sign in again in another tab", () => {
+    renderNotice({ error: info("session_expired"), onRetry: vi.fn() })
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Tu sesión se cerró.")
+    const link = screen.getByRole("link", { name: "Volver a entrar (en otra pestaña)" })
+    expect(link).toHaveAttribute("href", "/login")
+    expect(link).toHaveAttribute("target", "_blank")
+    expect(screen.getByRole("button", { name: "Probar de nuevo" })).toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "Si sigue pasando, avisanos" })).not.toBeInTheDocument()
   })
 
-  it.each(["offline", "forbidden", "validation", "rate_limited"] as const)("does not send %s to support", (kind) => {
+  it.each(["offline", "forbidden", "validation", "rate_limited", "session_expired"] as const)("does not send %s to support", (kind) => {
     renderNotice({ error: info(kind) })
 
     expect(screen.queryByRole("link", { name: "Si sigue pasando, avisanos" })).not.toBeInTheDocument()
