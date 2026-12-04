@@ -1,27 +1,26 @@
 import { useEffect, useState } from "react"
-import { Link, useParams } from "react-router-dom"
+import { Link, Navigate, useParams } from "react-router-dom"
 import { CalendarDays } from "lucide-react"
 import { EmptyState } from "@/components/ui/empty-state"
-import { PageHeader } from "@/components/ui/page-header"
 import { RowLink } from "@/components/ui/row-link"
 import { SectionCard } from "@/components/ui/section-card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { FollowButton } from "@/features/calendar/FollowButton"
 import { formatShortDate } from "@/lib/utils"
 import { assessmentTypeLabels } from "@/types"
-import { fetchGroupUpcoming, type GroupUpcoming } from "./upcomingApi"
+import { fetchGroupUpcoming, groupUpcomingPath, type GroupUpcoming } from "./upcomingApi"
 
 /**
  * «Próximas clases y evaluaciones» of a group (screen 21, PA-124, ClickUp
  * 1dfd3mc56kp entrega 2): the classes and assessments of the next two weeks,
- * each with «Seguir» and its link. It is how Psicopedagogía and Dirección
+ * each with «Seguir» and its link. It lives in the «Programa y cobertura» tab
+ * of the group profile, shown with only this until the coverage is built
+ * (ClickUp 1dfd3mc2wwy, Eitán 03/12); it is how Psicopedagogía and Dirección
  * reach a class from the group profile and from the student profile. Not a
  * new list of every class: that place, with filters, is ClickUp 1dfd3mc6fjv.
  * The server lists only what the person can already see.
  */
-export function GroupUpcomingPage() {
-  const { id } = useParams<{ id: string }>()
-  const groupId = Number(id)
+export function GroupUpcomingSection({ groupId }: { groupId: number }) {
   const [upcoming, setUpcoming] = useState<GroupUpcoming | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -40,14 +39,12 @@ export function GroupUpcomingPage() {
 
   return (
     <div className="grid gap-6">
-      <PageHeader
-        backTo={`/clases/${groupId}/seguimiento`}
-        backLabel="Volver al perfil del grupo"
-        title={`Próximas clases y evaluaciones — ${upcoming.group.name}`}
-        description={`Del ${formatShortDate(upcoming.from)} al ${formatShortDate(upcoming.until)}. Seguí una y queda en tu calendario.`}
-      >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-muted-foreground">
+          {`Del ${formatShortDate(upcoming.from)} al ${formatShortDate(upcoming.until)}. Seguí una y queda en tu calendario.`}
+        </p>
         <RowLink to={`/clases/${groupId}/evaluaciones`}>Todas las evaluaciones</RowLink>
-      </PageHeader>
+      </div>
 
       <SectionCard title="Próximas clases" bare={upcoming.classes.length > 0}>
         {upcoming.classes.length === 0 ? (
@@ -113,4 +110,13 @@ export function GroupUpcomingPage() {
       </SectionCard>
     </div>
   )
+}
+
+/**
+ * The old page of its own: it now opens the «Programa y cobertura» tab of the
+ * same profile, so links already shared keep working.
+ */
+export function GroupUpcomingRedirect() {
+  const { id } = useParams<{ id: string }>()
+  return <Navigate to={groupUpcomingPath(Number(id))} replace />
 }

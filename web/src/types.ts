@@ -974,6 +974,12 @@ export interface GroupTrackingStudent {
   open_alerts_count: number
   /** Psychopedagogue/director only: omitted for a teacher (it would be a roster). */
   has_active_accommodations?: boolean
+  /**
+   * The dot of the «Alumnos» tab (PA-141): an accommodation in force, a PTP in
+   * force or a therapeutic companion. Psychopedagogue/director only, like
+   * `has_active_accommodations`.
+   */
+  has_support?: boolean
 }
 
 /** Aggregated per-group tracking view (`GET /api/v1/groups/{id}/tracking`). */
