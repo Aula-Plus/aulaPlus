@@ -240,4 +240,115 @@ describe("MaterialsPage", () => {
       ),
     )
   })
+
+  describe("when the upload fails", () => {
+    const user = userEvent.setup({ applyAccept: false })
+
+    async function fillUpload(file: File) {
+      renderAt("/materiales?materia=3&nivel=8")
+      await user.click(await screen.findByRole("button", { name: /Subir un recurso propio/ }))
+      await screen.findByText("Todavía no hay elementos del programa cargados para esta materia.")
+      await user.upload(screen.getByLabelText("Archivo"), file)
+      await user.type(screen.getByLabelText("Título"), "Fracciones equivalentes")
+    }
+
+    function pdf(megabytes = 0): File {
+      const file = new File(["%PDF-1.4"], "guia.pdf", { type: "application/pdf" })
+      if (megabytes > 0) Object.defineProperty(file, "size", { value: megabytes * 1024 * 1024 })
+      return file
+    }
+
+    function failure(status: number, data: unknown = {}) {
+      return Object.assign(new Error(String(status)), { isAxiosError: true, response: { status, data } })
+    }
+
+    it("rejects a file over 20 MB without calling the server, under the Archivo field", async () => {
+      await fillUpload(pdf(21))
+      await user.click(screen.getByRole("button", { name: "Guardar en mis materiales" }))
+
+      expect(
+        screen.getByText("El archivo pesa 21 MB y el máximo es 20 MB. Probá con uno más liviano o dividilo en partes."),
+      ).toBeInTheDocument()
+      expect(screen.getByLabelText("Archivo")).toHaveAttribute("aria-invalid", "true")
+      expect(materialsApi.uploadMaterial).not.toHaveBeenCalled()
+    })
+
+    it("rejects a type that is not accepted, naming its extension", async () => {
+      await fillUpload(new File(["PK"], "trabajos.ZIP", { type: "application/zip" }))
+      await user.click(screen.getByRole("button", { name: "Guardar en mis materiales" }))
+
+      expect(
+        screen.getByText(
+          "Los archivos .zip no se pueden subir. Se aceptan PDF, Word, PowerPoint, Excel e imágenes PNG o JPG.",
+        ),
+      ).toBeInTheDocument()
+      expect(materialsApi.uploadMaterial).not.toHaveBeenCalled()
+    })
+
+    it("rejects a file without an extension", async () => {
+      await fillUpload(new File(["x"], "notas", { type: "" }))
+      await user.click(screen.getByRole("button", { name: "Guardar en mis materiales" }))
+
+      expect(
+        screen.getByText(
+          "Ese tipo de archivo no se puede subir. Se aceptan PDF, Word, PowerPoint, Excel e imágenes PNG o JPG.",
+        ),
+      ).toBeInTheDocument()
+      expect(materialsApi.uploadMaterial).not.toHaveBeenCalled()
+    })
+
+    it("shows the server's English size refusal in Spanish under the Archivo field", async () => {
+      vi.mocked(materialsApi.uploadMaterial).mockRejectedValue(
+        failure(422, { errors: { file: ["The file field must not be greater than 20480 kilobytes."] } }),
+      )
+      await fillUpload(pdf())
+      await user.click(screen.getByRole("button", { name: "Guardar en mis materiales" }))
+
+      expect(
+        await screen.findByText("El archivo pasa el máximo de 20 MB. Probá con uno más liviano o dividilo en partes."),
+      ).toBeInTheDocument()
+      expect(screen.queryByText(/kilobytes/)).not.toBeInTheDocument()
+      expect(screen.getByLabelText("Archivo")).toHaveAttribute("aria-invalid", "true")
+    })
+
+    it("shows a 413 with the same size text", async () => {
+      vi.mocked(materialsApi.uploadMaterial).mockRejectedValue(failure(413))
+      await fillUpload(pdf())
+      await user.click(screen.getByRole("button", { name: "Guardar en mis materiales" }))
+
+      expect(
+        await screen.findByText("El archivo pasa el máximo de 20 MB. Probá con uno más liviano o dividilo en partes."),
+      ).toBeInTheDocument()
+    })
+
+    it("tells who to ask when there is no permission, without «Probar de nuevo»", async () => {
+      vi.mocked(materialsApi.uploadMaterial).mockRejectedValue(failure(403, { message: "This action is unauthorized." }))
+      await fillUpload(pdf())
+      await user.click(screen.getByRole("button", { name: "Guardar en mis materiales" }))
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "No tenés permiso para subir materiales a ese grupo y materia. Si deberías poder, pedíselo a Dirección.",
+      )
+      expect(screen.queryByRole("button", { name: "Probar de nuevo" })).not.toBeInTheDocument()
+    })
+
+    it("offers «Probar de nuevo» on our failure, repeating the same save and keeping what was filled", async () => {
+      vi.mocked(materialsApi.uploadMaterial).mockRejectedValueOnce(failure(500)).mockResolvedValueOnce(row())
+      await fillUpload(pdf())
+      await user.click(screen.getByLabelText(/Revisé que no tenga datos de alumnos/))
+      await user.click(screen.getByRole("button", { name: "Guardar y proponer al catálogo" }))
+
+      expect(await screen.findByText("Algo falló de nuestro lado. Probá de nuevo.")).toBeInTheDocument()
+      expect(screen.getByRole("link", { name: "Si sigue pasando, avisanos" })).toBeInTheDocument()
+      expect(screen.getByLabelText("Título")).toHaveValue("Fracciones equivalentes")
+      expect(screen.getByLabelText("Grupo")).toHaveValue("5")
+
+      await user.click(screen.getByRole("button", { name: "Probar de nuevo" }))
+
+      await waitFor(() => expect(materialsApi.uploadMaterial).toHaveBeenCalledTimes(2))
+      expect(materialsApi.uploadMaterial).toHaveBeenLastCalledWith(
+        expect.objectContaining({ title: "Fracciones equivalentes", publish: true }),
+      )
+    })
+  })
 })

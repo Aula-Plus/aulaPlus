@@ -19,9 +19,11 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { MultiSelect } from "@/components/ui/multi-select"
 import { PageHeader } from "@/components/ui/page-header"
+import { RequestErrorNotice } from "@/components/ui/request-error-notice"
 import { SectionCard } from "@/components/ui/section-card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { canUploadMaterials, isSchoolWideStaff } from "@/lib/permissions"
+import { describeRequestError, type RequestErrorInfo } from "@/lib/requestError"
 import { cn } from "@/lib/utils"
 import {
   materialTypeLabels,
@@ -33,6 +35,7 @@ import {
 } from "@/types"
 import * as materialsApi from "./materialsApi"
 import type { MaterialsTab } from "./materialsApi"
+import { serverFileMessage, TOO_LARGE_MESSAGE, UPLOAD_ACCEPT, uploadFileProblem } from "./uploadLimits"
 
 const TABS: { id: MaterialsTab; label: string }[] = [
   { id: "generated", label: "Lo generado" },
@@ -795,6 +798,10 @@ function UploadForm({
   const [confirmed, setConfirmed] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [fileError, setFileError] = useState<string | null>(null)
+  const [requestError, setRequestError] = useState<{ info: RequestErrorInfo; message?: string; publish: boolean } | null>(
+    null,
+  )
 
   const group = options.groups.find((candidate) => String(candidate.id) === groupId)
   const subjects = options.subjects.filter((subject) => group?.subject_ids.includes(subject.id))
@@ -823,8 +830,12 @@ function UploadForm({
       setError("Completá el archivo, el grupo, la materia y el título.")
       return
     }
-    setSaving(true)
     setError(null)
+    setRequestError(null)
+    const problem = uploadFileProblem(file)
+    setFileError(problem)
+    if (problem) return
+    setSaving(true)
     try {
       const saved = await materialsApi.uploadMaterial({
         file,
@@ -842,7 +853,24 @@ function UploadForm({
       })
       onSaved({ ...saved, subject_id: Number(subjectId) })
     } catch (err) {
-      setError(serverMessage(err) ?? "No pudimos guardar el material.")
+      const info = describeRequestError(err)
+      if (info.kind === "too_large") {
+        setFileError(TOO_LARGE_MESSAGE)
+      } else if (info.kind === "validation" && info.fieldErrors.file) {
+        setFileError(serverFileMessage(info.fieldErrors.file))
+      } else if (info.kind === "validation") {
+        setError(serverMessage(err) ?? "No pudimos guardar el material.")
+      } else if (info.kind === "forbidden") {
+        setRequestError({
+          info,
+          message: "No tenés permiso para subir materiales a ese grupo y materia. Si deberías poder, pedíselo a Dirección.",
+          publish,
+        })
+      } else if (info.kind === "not_found" || info.kind === "unknown") {
+        setRequestError({ info, message: serverMessage(err), publish })
+      } else {
+        setRequestError({ info, publish })
+      }
     } finally {
       setSaving(false)
     }
@@ -864,9 +892,19 @@ function UploadForm({
           <Input
             id="material-file"
             type="file"
-            accept=".pdf,.docx,.pptx,.xlsx,.odt,.odp,.ods,.png,.jpg,.jpeg"
-            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+            accept={UPLOAD_ACCEPT}
+            onChange={(event) => {
+              setFile(event.target.files?.[0] ?? null)
+              setFileError(null)
+            }}
+            aria-invalid={fileError ? true : undefined}
+            aria-describedby={fileError ? "material-file-error" : undefined}
           />
+          {fileError && (
+            <p id="material-file-error" role="alert" className="text-sm text-destructive">
+              {fileError}
+            </p>
+          )}
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="grid gap-1.5">
@@ -977,6 +1015,13 @@ function UploadForm({
           <p role="alert" className="text-sm text-destructive">
             {error}
           </p>
+        )}
+        {requestError && (
+          <RequestErrorNotice
+            error={requestError.info}
+            message={requestError.message}
+            onRetry={() => void save(requestError.publish)}
+          />
         )}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={saving}>
