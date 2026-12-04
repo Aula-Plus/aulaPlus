@@ -45,9 +45,9 @@ const selectClass =
  * subject («Todas» or one), moment and what the companion does (ClickUp
  * 1dfd3mc4bge, delivery 2). Psicopedagogía assigns, edits and ends a
  * companion («Dejó de acompañar»: an end date, the record stays in the
- * student's history). Dirección reads the current ones, with subject and
- * moment but never what the companion does («el motivo»): the server never
- * sends it that, nor the history.
+ * student's history). Dirección reads the current ones with their full role
+ * rows, what the companion does included (Eitán, 03/12), but never the
+ * history: the server does not send it.
  */
 export function CompanionsTab({ works, onChanged }: { works: boolean; onChanged: () => void }) {
   const [companions, setCompanions] = useState<TherapeuticCompanion[] | null>(null)
@@ -162,7 +162,7 @@ export function CompanionsTab({ works, onChanged }: { works: boolean; onChanged:
       <p className="mt-3 text-sm text-muted-foreground">
         {works
           ? "Psicopedagogía asigna el acompañante y fija su rol (en qué materia, en qué momento y qué hace), sus horas y días. Cuando deja de acompañar se le pone fecha de fin y queda en el historial del alumno. El colegio contrata y paga; acá solo queda registrada la cobertura, no el contrato."
-          : "Ves quién entra al colegio, a quién acompaña, en qué materia y momento, qué días y cuántas horas. El motivo del acompañamiento es del equipo de Psicopedagogía."}
+          : "Ves quién entra al colegio, a quién acompaña, en qué materia y momento, qué hace, qué días y cuántas horas. El historial de acompañantes es del equipo de Psicopedagogía."}
       </p>
       {ending && (
         <EndCompanionDialog
@@ -343,8 +343,7 @@ function CompanionDialog({
           <fieldset className="grid gap-3">
             <legend className="mb-1 text-sm font-medium">Rol del acompañante</legend>
             <p className="text-xs text-muted-foreground">
-              Una fila por materia y momento. Lo ven los docentes del alumno; Dirección ve la materia y el momento,
-              pero no qué hace el acompañante.
+              Una fila por materia y momento. Lo ven completo los docentes del alumno y Dirección.
             </p>
             {rows.map((row, index) => (
               <div key={row.key} className="grid gap-2 rounded-md border p-3" data-testid="companion-specification">

@@ -792,8 +792,8 @@ function capitalize(text: string): string {
  * «Acompañante terapéutico» (screen 10, ClickUp 1dfd3mc4bge delivery 2): each
  * current companion with hours and days, and their role for this student —
  * a row per subject («Todas» or one) and moment, with what the companion does.
- * Dirección gets the rows without what the companion does («el motivo del
- * acompañamiento»): the server leaves it out, so the column is not shown.
+ * Everyone who sees the file gets the full rows, Dirección included (Eitán,
+ * 03/12); the column only hides if a payload comes without `activity`.
  */
 function CompanionSection({ companions }: { companions: TherapeuticCompanion[] }) {
   return (

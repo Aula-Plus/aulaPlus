@@ -190,16 +190,16 @@ describe("StudentTrackingPage", () => {
     expect(within(math).getByText("Le lee la consigna")).toBeInTheDocument()
   })
 
-  it("shows Dirección the companion's subject and moment, without what the companion does", async () => {
+  it("shows Dirección the companion's full role rows, what the companion does included", async () => {
     const tracking = baseTracking()
-    // What the server sends Dirección: no `activity` («el motivo»).
+    // What the server sends Dirección: the full rows (Eitán, 03/12).
     tracking.therapeutic_companions = [
       {
         id: 3,
         name: "Romina Silva",
         weekly_hours: 6,
         days: ["tuesday"],
-        specifications: [{ id: 31, subject: { id: 4, name: "Matemática" }, moment: "Evaluaciones" }],
+        specifications: [{ id: 31, subject: { id: 4, name: "Matemática" }, moment: "Evaluaciones", activity: "Le lee la consigna" }],
       },
     ]
     vi.spyOn(trackingApi, "fetchStudentTracking").mockResolvedValue(tracking)
@@ -210,7 +210,8 @@ describe("StudentTrackingPage", () => {
     const section = await screen.findByTestId("companion-section")
     expect(within(section).getByText("Evaluaciones")).toBeInTheDocument()
     expect(within(section).getByText("Matemática")).toBeInTheDocument()
-    expect(within(section).queryByRole("columnheader", { name: "Qué hace el acompañante" })).not.toBeInTheDocument()
+    expect(within(section).getByRole("columnheader", { name: "Qué hace el acompañante" })).toBeInTheDocument()
+    expect(within(section).getByText("Le lee la consigna")).toBeInTheDocument()
   })
 
   it("shows the overall average and per-subject performance", async () => {

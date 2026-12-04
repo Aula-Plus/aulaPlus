@@ -171,13 +171,15 @@ class EventParticipants
      * it), every participant but `$changedBy` and `$skipIds` (e.g. the ones
      * just added, who got the invitation with the new date) gets «Cambió
      * «…»: ahora es…» (Eitán, 28/11). A change of place or detail does not
-     * notify.
+     * notify, unless the caller says what changed matters to the people
+     * cited (`$otherChange`: a meeting's type, group or student, ClickUp
+     * 1dfd3mc4bge — Eitán, 03/12).
      *
      * @param  list<int>  $skipIds
      */
-    public function notifyRescheduled(CalendarEvent $event, string $before, ?User $changedBy, array $skipIds = []): void
+    public function notifyRescheduled(CalendarEvent $event, string $before, ?User $changedBy, array $skipIds = [], bool $otherChange = false): void
     {
-        if ($this->when($event) === $before) {
+        if (! $otherChange && $this->when($event) === $before) {
             return;
         }
 

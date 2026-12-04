@@ -37,8 +37,8 @@ const companionForDirection: TherapeuticCompanion = {
   group: { id: 9, name: "2°EMS-A" },
   weekly_hours: 6,
   days: ["tuesday", "thursday"],
-  // What Dirección gets: subject and moment, never what the companion does.
-  specifications: [{ id: 30, subject: { id: 4, name: "Matemática" }, moment: "Evaluaciones" }],
+  // What Dirección gets: the full role rows, what the companion does included (Eitán, 03/12).
+  specifications: [{ id: 30, subject: { id: 4, name: "Matemática" }, moment: "Evaluaciones", activity: "Le lee la consigna" }],
   ended_on: null,
 }
 
@@ -109,7 +109,7 @@ describe("PsychopedagogySpacePage", () => {
     expect(meetings).not.toHaveBeenCalled()
   })
 
-  it("lists the companions for Dirección with subject and moment, days and hours, read-only", async () => {
+  it("lists the companions for Dirección with their full role rows, days and hours, read-only", async () => {
     currentRole = "director"
     vi.spyOn(spaceApi, "fetchCompanions").mockResolvedValue([companionForDirection])
     renderPage("/espacio-psicopedagogia?solapa=acompanantes")
@@ -117,8 +117,8 @@ describe("PsychopedagogySpacePage", () => {
     const row = (await screen.findByText("Romina Silva")).closest("tr") as HTMLElement
     expect(within(row).getByText("Martes y jueves")).toBeInTheDocument()
     expect(within(row).getByText("6 h")).toBeInTheDocument()
-    expect(within(row).getByText("Matemática · Evaluaciones")).toBeInTheDocument()
-    expect(screen.getByText(/El motivo del acompañamiento es del equipo de Psicopedagogía/)).toBeInTheDocument()
+    expect(within(row).getByText("Matemática · Evaluaciones: Le lee la consigna")).toBeInTheDocument()
+    expect(screen.getByText(/El historial de acompañantes es del equipo de Psicopedagogía/)).toBeInTheDocument()
     expect(screen.getByRole("columnheader", { name: "Rol del acompañante" })).toBeInTheDocument()
     expect(screen.queryByText("Motivo")).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /Asignar acompañante/ })).not.toBeInTheDocument()

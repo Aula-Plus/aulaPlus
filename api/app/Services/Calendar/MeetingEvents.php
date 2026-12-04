@@ -25,8 +25,9 @@ use App\Notifications\CalendarEventUninvitedNotification;
  * Only the people added since the last save get the invitation, and only the
  * ones taken out of the meeting are removed — each with «Te sacaron de…»
  * (ClickUp 1dfd3mc4bge delivery 2, R4): someone who used «Quitar de mi
- * calendario» is not added back by an unrelated edit. A new date or time
- * reaches the rest with «Cambió…»; cancelling the meeting removes the event
+ * calendario» is not added back by an unrelated edit. A new date or time, or a
+ * new type, group or student (Eitán, 03/12), reaches the rest with
+ * «Cambió…»; cancelling the meeting removes the event
  * from every calendar with «Se canceló…» (cancel). No notice names the
  * student (R5). The event is edited only from the agenda — the
  * personal-event endpoints refuse it.
@@ -111,8 +112,16 @@ class MeetingEvents
         // A new date or time reaches who was already cited, like any shared
         // event (ClickUp 1dfd3mc56kp entrega 2); the ones just added got the
         // invitation with the new date.
+        // A new type, group or student reaches them the same way, with no
+        // student name in the notice (ClickUp 1dfd3mc4bge, Eitán 03/12).
         if ($before !== null) {
-            $this->participants->notifyRescheduled($event, $before, $actor, $added->pluck('id')->map(fn ($id) => (int) $id)->all());
+            $this->participants->notifyRescheduled(
+                $event,
+                $before,
+                $actor,
+                $added->pluck('id')->map(fn ($id) => (int) $id)->all(),
+                $meeting->wasChanged(['kind', 'meeting_sheet_type_id', 'group_id', 'student_id']),
+            );
         }
 
         return $event;

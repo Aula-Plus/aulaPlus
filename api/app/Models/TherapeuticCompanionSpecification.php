@@ -15,9 +15,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * `activity`). A companion has one or more of them, written by
  * psychopedagogy as a whole (TherapeuticCompanionController).
  *
- * `activity` is «el motivo del acompañamiento» of screen 10: what the
- * companion is there for. Direction never receives it — it sees who comes
- * in, for which subject and when (TherapeuticCompanionPolicy::viewActivity).
+ * `activity` is the companion's role with the student (in class, in
+ * assessments or in any activity), not «el motivo del acompañamiento» (why
+ * the student has a companion, a separate field that does not exist yet).
+ * Psychopedagogy, direction and the student's teachers read it
+ * (TherapeuticCompanionPolicy::viewActivity; Eitán, 03/12).
  * Both free texts describe a minor's support (CLAUDE.md rule 11), so they are
  * kept out of the audit diff.
  */

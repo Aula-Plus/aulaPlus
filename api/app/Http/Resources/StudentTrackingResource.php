@@ -157,10 +157,9 @@ class StudentTrackingResource extends JsonResource
             // «Acompañante terapéutico» (screen 10, ClickUp 1dfd3mc4bge): who
             // accompanies the student now, with weekly hours, days and their
             // role for this student (rows of subject, moment and what the
-            // companion does). Everyone who sees the file gets it, but
-            // direction never gets what the companion does — «el motivo del
-            // acompañamiento» (TherapeuticCompanionPolicy::viewActivity,
-            // CLAUDE.md rule 11). Ended companions are history, kept for
+            // companion does). Everyone who sees the file gets it in full,
+            // direction included (TherapeuticCompanionPolicy::viewActivity,
+            // CLAUDE.md rule 11; Eitán, 03/12). Ended companions are history, kept for
             // psychopedagogy's Acompañantes tab. Read per request, never from
             // the shared cache.
             'therapeutic_companions' => $this->companions(

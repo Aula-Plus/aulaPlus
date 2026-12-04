@@ -18,9 +18,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * The companion's role for that student (ClickUp 1dfd3mc4bge, delivery 2)
  * is one or more `specifications`: subject («Todas» or one), moment and what
  * the companion does. They replaced the single free-text `role`. Everyone
- * who sees the student's file sees them, except that direction never gets
- * what the companion does — «el motivo del acompañamiento»
- * (TherapeuticCompanionPolicy::viewActivity).
+ * who sees the student's file sees them in full, direction included
+ * (Eitán, 03/12; TherapeuticCompanionPolicy::viewActivity).
  *
  * A companion who stops accompanying is not deleted: they get `ended_on` and
  * stay in the student's history. The current ones are those without an end
@@ -66,7 +65,7 @@ class TherapeuticCompanion extends Model
 
     /**
      * The specification rows as the viewer may see them: `activity` (what
-     * the companion does, «el motivo») only when `$withActivity`.
+     * the companion does) only when `$withActivity`.
      *
      * @return list<array<string, mixed>>
      */

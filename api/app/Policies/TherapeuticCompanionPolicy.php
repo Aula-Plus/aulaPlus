@@ -15,9 +15,11 @@ use App\Models\User;
  * list (P10-ACO-01): they see the current companions of a student they can
  * view in the file (StudentTrackingResource), with their role rows.
  *
- * What the companion does (`activity` of each row) is «el motivo del
- * acompañamiento»: direction never receives it, neither in the list nor in
- * the file (screen 10, P10-DEC-09; ClickUp 1dfd3mc4bge delivery 2, R2).
+ * What the companion does (`activity` of each row) is the companion's role
+ * with the student, not «el motivo del acompañamiento»: direction reads the
+ * full rows too, like the teacher (Eitán, 03/12; ClickUp 1dfd3mc4bge
+ * delivery 2, resumen v3 R2). «El motivo» is a separate field that does not
+ * exist yet.
  * Tenant and role are both checked (defence in depth over SchoolScope).
  */
 class TherapeuticCompanionPolicy
@@ -34,19 +36,20 @@ class TherapeuticCompanionPolicy
     }
 
     /**
-     * Whether the viewer gets `activity` — «el motivo del acompañamiento».
-     * Psychopedagogy and the teachers who can open the student's file do;
-     * direction does not, not even a director who also teaches. Whether the
-     * viewer may see the companion at all is decided by the endpoint (viewAny
-     * here, or StudentPolicy for the file).
+     * Whether the viewer gets `activity` — what the companion does with the
+     * student. Psychopedagogy, direction and the teachers who can open the
+     * student's file do (Eitán, 03/12). Whether the viewer may see the
+     * companion at all is decided by the endpoint (viewAny here, or
+     * StudentPolicy for the file); a user without any of these roles gets no
+     * `activity`.
      */
     public function viewActivity(User $user): bool
     {
-        if ($user->hasRole(Role::Psychopedagogue->value)) {
-            return true;
-        }
-
-        return $user->hasRole(Role::Teacher->value) && ! $user->hasRole(Role::Director->value);
+        return $user->hasAnyRole([
+            Role::Psychopedagogue->value,
+            Role::Director->value,
+            Role::Teacher->value,
+        ]);
     }
 
     public function create(User $user, Student $student): bool

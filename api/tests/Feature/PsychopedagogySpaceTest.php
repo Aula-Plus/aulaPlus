@@ -133,9 +133,8 @@ it('lets psychopedagogy load a companion with its role rows and direction see it
         ->and($row['group']['name'])->toBe('2°EMS-A')
         ->and($row['weekly_hours'])->toEqual(4)
         ->and($row['days'])->toBe(['tuesday', 'thursday'])
-        // For which subject and when, never what the companion does («el motivo»).
-        ->and($row['specifications'])->toBe([['id' => $row['specifications'][0]['id'], 'subject' => ['id' => $math->id, 'name' => 'Matemática'], 'moment' => null]])
-        ->and(json_encode($row))->not->toContain('Le lee la consigna')
+        // The full role rows, what the companion does included (Eitán, 03/12).
+        ->and($row['specifications'])->toBe([['id' => $row['specifications'][0]['id'], 'subject' => ['id' => $math->id, 'name' => 'Matemática'], 'moment' => null, 'activity' => 'Le lee la consigna']])
         ->and($row)->not->toHaveKey('role');
     $this->getJson('/api/v1/psychopedagogy/overview')->assertOk()->assertJsonPath('data.active_companions', 1);
     // Direction reads, never edits nor ends.
@@ -241,12 +240,14 @@ it('shows the current companion with its role rows in the file to its teacher an
     $this->getJson("/api/v1/students/{$lucia->id}/tracking")->assertOk()
         ->assertJsonPath('data.therapeutic_companions.0.specifications.0.activity', 'Le lee la consigna');
 
-    // Direction sees the section without «el motivo del acompañamiento».
+    // Direction sees the full rows too, what the companion does included (Eitán, 03/12).
     Sanctum::actingAs($director);
     $seen = $this->getJson("/api/v1/students/{$lucia->id}/tracking")->assertOk()->json('data.therapeutic_companions.0');
     expect($seen['name'])->toBe('Romina Silva')
-        ->and($seen['specifications'][0])->toBe(['id' => $seen['specifications'][0]['id'], 'subject' => ['id' => $math->id, 'name' => 'Matemática'], 'moment' => 'Evaluaciones'])
-        ->and(json_encode($seen))->not->toContain('Le lee la consigna');
+        ->and($seen['specifications'][0])->toBe([
+            'id' => $seen['specifications'][0]['id'], 'subject' => ['id' => $math->id, 'name' => 'Matemática'],
+            'moment' => 'Evaluaciones', 'activity' => 'Le lee la consigna',
+        ]);
 });
 
 it('validates the companion record', function () {
@@ -965,6 +966,48 @@ it('edits a meeting: «Cambió…» to who stays, «Te sacaron de…» to who is
     Sanctum::actingAs($mariana);
     $this->getJson(meetingFeed('2026-12-11'))->assertOk()
         ->assertJsonPath('data.0.shared.student.name', 'Lucía Pereyra');
+});
+
+it('tells who stays «Cambió…» when the type or the student changes, never naming the student, and nothing on an unchanged save', function () {
+    Notification::fake();
+    $scenario = spaceScenario();
+    ['psycho' => $psycho, 'mariana' => $mariana, 'nicolas' => $nicolas, 'types' => $types] = $scenario;
+    $id = scheduleMeeting($scenario, [$psycho->id, $mariana->id]);
+    $names = ['Lucía', 'Pereyra', $nicolas->full_name];
+    $noStudent = function (array $data) use ($names): bool {
+        $json = json_encode($data, JSON_UNESCAPED_UNICODE);
+        foreach ($names as $name) {
+            if (str_contains($json, $name)) {
+                return false;
+            }
+        }
+
+        return true;
+    };
+
+    // Saved again as it was: no notice.
+    $this->putJson("/api/v1/psychopedagogy/meetings/{$id}", meetingPayload($scenario, [$psycho->id, $mariana->id]))->assertOk();
+    Notification::assertNotSentTo($mariana, CalendarEventRescheduledNotification::class);
+
+    // A new type, same day and time (Eitán, 03/12).
+    $this->putJson("/api/v1/psychopedagogy/meetings/{$id}", meetingPayload($scenario, [$psycho->id, $mariana->id], [
+        'meeting_sheet_type_id' => $types[1]->id,
+    ]))->assertOk();
+    Notification::assertSentToTimes($mariana, CalendarEventRescheduledNotification::class, 1);
+    Notification::assertSentTo($mariana, CalendarEventRescheduledNotification::class, function ($notification, $channels, $notifiable) use ($types, $noStudent) {
+        $data = $notification->toArray($notifiable);
+
+        return $data['title'] === $types[1]->name && $data['date'] === '2026-12-10' && $data['time'] === '15:30' && $noStudent($data);
+    });
+
+    // Another student: again «Cambió…», with no student's name.
+    $this->putJson("/api/v1/psychopedagogy/meetings/{$id}", meetingPayload($scenario, [$psycho->id, $mariana->id], [
+        'meeting_sheet_type_id' => $types[1]->id, 'student_id' => $nicolas->id,
+    ]))->assertOk();
+    Notification::assertSentToTimes($mariana, CalendarEventRescheduledNotification::class, 2);
+    Notification::assertSentTo($mariana, CalendarEventRescheduledNotification::class, fn ($notification, $channels, $notifiable) => $noStudent($notification->toArray($notifiable)));
+    // Whoever changed it is told nothing.
+    Notification::assertNotSentTo($psycho, CalendarEventRescheduledNotification::class);
 });
 
 it('lists the «Te sacaron de…» notice in the notifications of whoever was taken out', function () {

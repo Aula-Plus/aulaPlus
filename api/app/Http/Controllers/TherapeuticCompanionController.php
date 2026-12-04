@@ -16,9 +16,9 @@ use Illuminate\Support\Facades\DB;
  * (`specifications`: subject, moment, what the companion does). Psychopedagogy
  * assigns, edits and ends a companion (an end date, never a delete) and reads
  * the history; direction reads the current companions only — the ended ones
- * are left out server-side — and never what the companion does («el motivo
- * del acompañamiento», TherapeuticCompanionPolicy::viewActivity). A teacher
- * gets 403.
+ * are left out server-side — with the full role rows, what the companion
+ * does included (TherapeuticCompanionPolicy::viewActivity; Eitán, 03/12). A
+ * teacher gets 403.
  */
 class TherapeuticCompanionController extends Controller
 {
