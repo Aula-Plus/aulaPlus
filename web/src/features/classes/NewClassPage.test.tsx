@@ -304,6 +304,43 @@ describe("NewClassPage", () => {
     expect(request.mock.calls[1]).toEqual(request.mock.calls[0])
   })
 
+  it("«Probar de nuevo» sends what is on screen now, if the teacher corrected it after the error", async () => {
+    vi.spyOn(annualPlansApi, "fetchAnnualPlan").mockResolvedValue(plan)
+    const error = Object.assign(new Error("x"), { isAxiosError: true, response: { status: 503 } })
+    const request = vi.spyOn(classesApi, "requestClassProposal").mockRejectedValueOnce(error).mockResolvedValueOnce(created)
+    const user = userEvent.setup()
+
+    renderAt("/nueva-clase?programa=7&unidad=11")
+    await user.type(await screen.findByLabelText("Tema"), "Fracciones")
+    await user.click(screen.getByRole("button", { name: /Generar con la IA/ }))
+    await screen.findByRole("button", { name: "Probar de nuevo" })
+
+    await user.type(screen.getByLabelText("Tema"), " equivalentes")
+    await user.click(screen.getByRole("button", { name: "Probar de nuevo" }))
+
+    expect(await screen.findByText("Pantalla de propuesta")).toBeInTheDocument()
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(request.mock.calls[1][1]).toMatchObject({ focus: "Fracciones equivalentes" })
+    // Same attempt: the retry keeps the journey of the first request.
+    expect(request.mock.calls[1][2]).toBe(request.mock.calls[0][2])
+  })
+
+  it("does not offer «Probar de nuevo» while the form is missing what it needs", async () => {
+    vi.spyOn(annualPlansApi, "fetchAnnualPlan").mockResolvedValue(plan)
+    const error = Object.assign(new Error("x"), { isAxiosError: true, response: { status: 503 } })
+    vi.spyOn(classesApi, "requestClassProposal").mockRejectedValue(error)
+    const user = userEvent.setup()
+
+    renderAt("/nueva-clase?programa=7&unidad=11")
+    await user.type(await screen.findByLabelText("Tema"), "Fracciones")
+    await user.click(screen.getByRole("button", { name: /Generar con la IA/ }))
+    await screen.findByRole("button", { name: "Probar de nuevo" })
+
+    await user.clear(screen.getByLabelText("Tema"))
+
+    expect(screen.queryByRole("button", { name: "Probar de nuevo" })).not.toBeInTheDocument()
+  })
+
   it("says to try again later on a 429 without blaming the school", async () => {
     vi.spyOn(annualPlansApi, "fetchAnnualPlan").mockResolvedValue(plan)
     const error = Object.assign(new Error("x"), { isAxiosError: true, response: { status: 429 } })

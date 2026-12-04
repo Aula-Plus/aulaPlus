@@ -113,7 +113,7 @@ function NewClassForm() {
   const [requirements, setRequirements] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [requestError, setRequestError] = useState<{ info: RequestErrorInfo; retry: () => void } | null>(null)
+  const [requestError, setRequestError] = useState<{ info: RequestErrorInfo; journeyId: string } | null>(null)
 
   // From a unit: its plan gives group, subject and unit.
   useEffect(() => {
@@ -205,7 +205,7 @@ function NewClassForm() {
     ...(focus.trim() === "" ? ["el tema"] : []),
   ]
 
-  /** Sends the request; «Probar de nuevo» repeats exactly this one. What was written stays in the form. */
+  /** Sends the request. What was written stays in the form. */
   async function send(groupId: number, request: ClassRequestParameters, journeyId: string) {
     setSubmitting(true)
     setError(null)
@@ -216,7 +216,7 @@ function NewClassForm() {
     } catch (err) {
       const info = describeRequestError(err)
       if (canRetry(info.kind)) {
-        setRequestError({ info, retry: () => void send(groupId, request, journeyId) })
+        setRequestError({ info, journeyId })
       } else {
         setError(requestErrorMessage(err))
       }
@@ -224,13 +224,26 @@ function NewClassForm() {
     }
   }
 
+  /**
+   * «Probar de nuevo» sends what is on screen now (the teacher may have
+   * corrected it after the error), within the same journey as the first try.
+   * Not offered while the form is missing what it needs.
+   */
+  const retry =
+    requestError && canSubmit && targetGroupId !== null
+      ? () => void send(targetGroupId, buildRequest(), requestError.journeyId)
+      : undefined
+
   function onSubmit(event: FormEvent) {
     event.preventDefault()
     if (!canSubmit || targetGroupId === null) return
+    void send(targetGroupId, buildRequest(), newJourneyId())
+  }
 
+  function buildRequest(): ClassRequestParameters {
     // With a unit the subject comes from its plan (the server takes one or
     // the other, never both); without one, the subject chosen directly.
-    const request: ClassRequestParameters = {
+    return {
       ...(unit ? { unit_id: unit.id } : { subject_id: Number(subjectId) }),
       focus: focus.trim(),
       ...(objectives.trim() ? { objectives: objectives.trim() } : {}),
@@ -241,8 +254,6 @@ function NewClassForm() {
       ...(Number(duration) > 0 ? { duration_minutes: Number(duration) } : {}),
       ...(requirements.trim() ? { requirements: requirements.trim() } : {}),
     }
-
-    void send(targetGroupId, request, newJourneyId())
   }
 
   if (loadError) return <p className="text-sm text-destructive">{loadError}</p>
@@ -463,7 +474,7 @@ function NewClassForm() {
                   ? "La IA no está respondiendo en este momento. Lo que escribiste sigue acá. Probá de nuevo; si sigue sin responder, esperá unos minutos."
                   : undefined
               }
-              onRetry={requestError.retry}
+              onRetry={retry}
             />
           )}
           <div>
