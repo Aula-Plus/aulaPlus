@@ -122,7 +122,7 @@ describe("AnnualPlansListPage, creating a plan", () => {
       .mockResolvedValueOnce({ id: 41 } as Awaited<ReturnType<typeof annualPlansApi.createAnnualPlan>>)
     await submitLenguaIn5A()
 
-    expect(await screen.findByText("Algo falló de nuestro lado. Probá de nuevo.")).toBeInTheDocument()
+    expect(await screen.findByText("Algo falló de nuestro lado.")).toBeInTheDocument()
     await userEvent.click(screen.getByRole("button", { name: "Probar de nuevo" }))
 
     expect(await screen.findByText("Programa abierto")).toBeInTheDocument()

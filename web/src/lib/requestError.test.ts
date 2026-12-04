@@ -69,8 +69,8 @@ describe("describeRequestError", () => {
 
   it("has a default Spanish text for every kind, without blaming the school for a 429", () => {
     expect(requestErrorMessages.offline).toBe("No hay conexión a internet. Revisá tu conexión y probá de nuevo.")
-    expect(requestErrorMessages.unreachable).toBe("No pudimos comunicarnos con Aula+. Probá de nuevo.")
+    expect(requestErrorMessages.unreachable).toBe("No pudimos comunicarnos con Aula+.")
     expect(requestErrorMessages.rate_limited).toBe("Se hicieron muchos pedidos seguidos. Probá de nuevo en un rato.")
-    expect(requestErrorMessages.server).toBe("Algo falló de nuestro lado. Probá de nuevo.")
+    expect(requestErrorMessages.server).toBe("Algo falló de nuestro lado.")
   })
 })

@@ -508,6 +508,7 @@ pantalla traduce al español. El patrón es `web/src/lib/requestError.ts`
 
 - Un error nunca borra lo que había en pantalla (ni el formulario ni la lista).
 - Los errores de la persona le dicen qué hacer; no la mandan a soporte.
+- Si el aviso ofrece «Probar de nuevo», el texto no lo repite.
 - El enlace va a `/ayuda` con la pantalla de origen, como el del menú; ahí
   «Algo no funciona» es la opción por defecto.
 - Ya usan el patrón: subir un material (M2), crear un programa anual (P3b),

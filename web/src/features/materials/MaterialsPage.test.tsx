@@ -338,7 +338,7 @@ describe("MaterialsPage", () => {
       await user.click(screen.getByLabelText(/Revisé que no tenga datos de alumnos/))
       await user.click(screen.getByRole("button", { name: "Guardar y proponer al catálogo" }))
 
-      expect(await screen.findByText("Algo falló de nuestro lado. Probá de nuevo.")).toBeInTheDocument()
+      expect(await screen.findByText("Algo falló de nuestro lado.")).toBeInTheDocument()
       expect(screen.getByRole("link", { name: "Si sigue pasando, avisanos" })).toBeInTheDocument()
       expect(screen.getByLabelText("Título")).toHaveValue("Fracciones equivalentes")
       expect(screen.getByLabelText("Grupo")).toHaveValue("5")

@@ -323,7 +323,7 @@ describe("AssessmentsPage", () => {
       await confirmDelete()
 
       expect(await screen.findByRole("alert")).toHaveTextContent(
-        "No pudimos eliminar la evaluación: algo falló de nuestro lado. Probá de nuevo.",
+        "No pudimos eliminar la evaluación: algo falló de nuestro lado.",
       )
       expect(screen.getByText("Evaluaciones cargadas")).toBeInTheDocument()
       expect(screen.getByRole("button", { name: /escrita/i })).toBeInTheDocument()

@@ -39,16 +39,19 @@ export interface RequestErrorInfo {
   fieldErrors: Record<string, string[]>
 }
 
-/** Default Spanish texts; a screen may replace them with a more precise one. */
+/**
+ * Default Spanish texts; a screen may replace them with a more precise one.
+ * When the notice offers «Probar de nuevo», the text does not repeat it.
+ */
 export const requestErrorMessages: Record<RequestErrorKind, string> = {
   validation: "Revisá los datos marcados.",
   forbidden: "No tenés permiso para hacer esto. Si deberías poder, pedíselo a Dirección.",
   not_found: "Eso ya no está disponible. Recargá la página.",
   too_large: "Lo que mandaste es demasiado grande.",
   rate_limited: "Se hicieron muchos pedidos seguidos. Probá de nuevo en un rato.",
-  server: "Algo falló de nuestro lado. Probá de nuevo.",
+  server: "Algo falló de nuestro lado.",
   offline: "No hay conexión a internet. Revisá tu conexión y probá de nuevo.",
-  unreachable: "No pudimos comunicarnos con Aula+. Probá de nuevo.",
+  unreachable: "No pudimos comunicarnos con Aula+.",
   unknown: "No pudimos completar el pedido. Probá de nuevo.",
 }
 

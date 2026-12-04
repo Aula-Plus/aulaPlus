@@ -291,7 +291,7 @@ describe("NewClassPage", () => {
 
     expect(
       await screen.findByText(
-        "La IA no está respondiendo en este momento. Lo que escribiste sigue acá. Probá de nuevo; si sigue sin responder, esperá unos minutos.",
+        "La IA no está respondiendo. Lo que escribiste sigue acá.",
       ),
     ).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Si sigue pasando, avisanos" })).toBeInTheDocument()

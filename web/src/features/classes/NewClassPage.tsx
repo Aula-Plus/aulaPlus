@@ -471,7 +471,7 @@ function NewClassForm() {
               error={requestError.info}
               message={
                 requestError.info.kind === "server"
-                  ? "La IA no está respondiendo en este momento. Lo que escribiste sigue acá. Probá de nuevo; si sigue sin responder, esperá unos minutos."
+                  ? "La IA no está respondiendo. Lo que escribiste sigue acá."
                   : undefined
               }
               onRetry={retry}

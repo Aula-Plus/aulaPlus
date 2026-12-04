@@ -188,7 +188,7 @@ export function AssessmentsPage() {
     if (info.kind === "forbidden") {
       return "No tenés permiso para eliminar esta evaluación. Si deberías poder, pedíselo a Dirección."
     }
-    if (info.kind === "server") return "No pudimos eliminar la evaluación: algo falló de nuestro lado. Probá de nuevo."
+    if (info.kind === "server") return "No pudimos eliminar la evaluación: algo falló de nuestro lado."
     if (info.kind === "validation" || info.kind === "unknown") return "No pudimos eliminar la evaluación. Probá de nuevo."
     return undefined
   }
