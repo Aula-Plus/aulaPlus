@@ -39,8 +39,8 @@ function inboxScenario(): array
     return compact('school', 'psycho', 'director', 'teacher', 'groupA', 'groupB', 'tobias', 'lucia', 'year');
 }
 
-it('lists every accommodation of the school for psychopedagogy, with status, student, group, barrier and who confirmed', function () {
-    ['school' => $school, 'psycho' => $psycho, 'director' => $director, 'groupA' => $groupA, 'tobias' => $tobias, 'lucia' => $lucia] = inboxScenario();
+it('puts the open proposals under «Te toca» and the accommodations in force below, per student (PA-144)', function () {
+    ['school' => $school, 'psycho' => $psycho, 'director' => $director, 'teacher' => $teacher, 'groupA' => $groupA, 'tobias' => $tobias, 'lucia' => $lucia] = inboxScenario();
 
     $inForce = Accommodation::factory()->create([
         'school_id' => $school->id, 'student_id' => $tobias->id, 'type' => 'Objetivos propios en Matemática',
@@ -51,13 +51,20 @@ it('lists every accommodation of the school for psychopedagogy, with status, stu
 
     Accommodation::factory()->proposal()->create([
         'school_id' => $school->id, 'student_id' => $lucia->id, 'type' => 'Anticipar los cambios de actividad',
-        'category' => 'access', 'proposed_by_id' => $director->id,
+        'category' => 'access', 'proposed_by_id' => $director->id, 'proposed_as' => 'director',
+    ]);
+    Accommodation::factory()->proposal(AccommodationReviewStatus::Returned)->create([
+        'school_id' => $school->id, 'student_id' => $tobias->id, 'type' => 'Consigna de un paso',
+        'category' => 'access', 'proposed_by_id' => $teacher->id, 'proposed_as' => 'teacher',
     ]);
     Accommodation::factory()->create([
         'school_id' => $school->id, 'student_id' => $lucia->id, 'type' => 'Dado de baja', 'active' => false,
     ]);
     Accommodation::factory()->proposal(AccommodationReviewStatus::Withdrawn)->create([
         'school_id' => $school->id, 'student_id' => $lucia->id, 'type' => 'Retirada',
+    ]);
+    Accommodation::factory()->proposal(AccommodationReviewStatus::Rejected)->create([
+        'school_id' => $school->id, 'student_id' => $lucia->id, 'type' => 'Rechazada',
     ]);
     Accommodation::factory()->create([
         'school_id' => $school->id, 'student_id' => $lucia->id, 'type' => 'Sin tipo', 'category' => null,
@@ -67,37 +74,78 @@ it('lists every accommodation of the school for psychopedagogy, with status, stu
 
     Sanctum::actingAs($psycho);
 
-    $response = $this->getJson('/api/v1/accommodation-inbox')->assertOk();
-    $rows = collect($response->json('data'));
+    $response = $this->getJson('/api/v1/accommodation-inbox')->assertOk()
+        ->assertJsonPath('students_status', 'in_force')
+        ->assertJsonPath('meta.total', 2);
 
-    expect($rows->pluck('type')->all())->toEqualCanonicalizing([
-        'Objetivos propios en Matemática', 'Anticipar los cambios de actividad', 'Dado de baja', 'Sin tipo',
-    ]);
+    $toDo = collect($response->json('to_do'));
+    expect($toDo->pluck('type')->all())->toBe(['Anticipar los cambios de actividad', 'Consigna de un paso'])
+        ->and($toDo->pluck('inbox_status')->all())->toBe(['pending', 'returned'])
+        ->and($toDo[1]['student']['name'])->toBe('Tobías Correa')
+        ->and($toDo[1]['group']['name'])->toBe('5.°A')
+        ->and($toDo[1]['proposed_by_name'])->toBe($teacher->name);
 
-    $row = $rows->firstWhere('type', 'Objetivos propios en Matemática');
+    // By name: Lucía before Tobías; only what is in force.
+    $students = collect($response->json('students'));
+    expect($students->pluck('student.name')->all())->toBe(['Lucía Pereyra', 'Tobías Correa'])
+        ->and($students[0]['count'])->toBe(1)
+        ->and($students[0]['accommodations'][0]['type'])->toBe('Sin tipo')
+        ->and($students[1]['group']['name'])->toBe('5.°A');
+
+    $row = $students[1]['accommodations'][0];
     expect($row['inbox_status'])->toBe('in_force')
-        ->and($row['student']['name'])->toBe('Tobías Correa')
-        ->and($row['group']['name'])->toBe('5.°A')
+        ->and($row['type'])->toBe('Objetivos propios en Matemática')
         ->and($row['barriers'][0]['description'])->toBe('Lectura de textos largos')
         ->and($row['confirmed_by_name'])->toBe('Laura Ferrando');
 
-    expect($rows->firstWhere('type', 'Anticipar los cambios de actividad')['inbox_status'])->toBe('pending')
-        ->and($rows->firstWhere('type', 'Dado de baja')['inbox_status'])->toBe('inactive');
+    // The status filter narrows «Te toca» or chooses what is listed per student.
+    $this->getJson('/api/v1/accommodation-inbox?status=pending')->assertOk()
+        ->assertJsonCount(1, 'to_do')->assertJsonPath('to_do.0.type', 'Anticipar los cambios de actividad')
+        ->assertJsonPath('students_status', null)->assertJsonCount(0, 'students');
+    $this->getJson('/api/v1/accommodation-inbox?status=inactive')->assertOk()
+        ->assertJsonCount(0, 'to_do')
+        ->assertJsonPath('students_status', 'inactive')
+        ->assertJsonPath('students.0.accommodations.0.type', 'Dado de baja');
+    $this->getJson('/api/v1/accommodation-inbox?status=rejected')->assertOk()
+        ->assertJsonPath('students.0.accommodations.0.type', 'Rechazada');
 
-    $this->getJson('/api/v1/accommodation-inbox?status=pending')
-        ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.type', 'Anticipar los cambios de actividad');
-    $this->getJson("/api/v1/accommodation-inbox?group_id={$groupA->id}")
-        ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.student.name', 'Tobías Correa');
-    $this->getJson('/api/v1/accommodation-inbox?category=none')
-        ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.type', 'Sin tipo');
+    // The group and type filters apply to both parts.
+    $this->getJson("/api/v1/accommodation-inbox?group_id={$groupA->id}")->assertOk()
+        ->assertJsonCount(1, 'to_do')->assertJsonPath('to_do.0.type', 'Consigna de un paso')
+        ->assertJsonCount(1, 'students')->assertJsonPath('students.0.student.name', 'Tobías Correa');
+    $this->getJson('/api/v1/accommodation-inbox?category=none')->assertOk()
+        ->assertJsonCount(0, 'to_do')
+        ->assertJsonCount(1, 'students')->assertJsonPath('students.0.accommodations.0.type', 'Sin tipo');
+
     $this->getJson('/api/v1/accommodation-inbox?status=anything')->assertUnprocessable();
     $this->getJson('/api/v1/accommodation-inbox?group_id='.Group::factory()->create()->id)->assertUnprocessable();
 });
 
+it('shows a teacher\'s proposal to psychopedagogy with who proposed it and what they observed', function () {
+    ['school' => $school, 'psycho' => $psycho, 'teacher' => $teacher, 'tobias' => $tobias] = inboxScenario();
+    Sanctum::actingAs($teacher);
+    $this->postJson("/api/v1/students/{$tobias->id}/accommodations", [
+        'type' => 'Consigna de un paso', 'category' => 'access', 'description' => 'Separar la consigna en dos pasos.',
+        'observation' => 'En fracciones, pudo resolver cuando recibió un paso por vez.',
+    ])->assertCreated();
+
+    Sanctum::actingAs($psycho);
+
+    $this->getJson('/api/v1/accommodation-inbox')->assertOk()
+        ->assertJsonCount(1, 'to_do')
+        ->assertJsonPath('to_do.0.proposed_as', 'teacher')
+        ->assertJsonPath('to_do.0.proposed_by_name', $teacher->name)
+        ->assertJsonPath('to_do.0.observation', 'En fracciones, pudo resolver cuando recibió un paso por vez.')
+        ->assertJsonPath('to_do.0.student.name', 'Tobías Correa');
+});
+
 it('leaves out the accommodations and report proposals of withdrawn (soft-deleted) students', function () {
-    ['school' => $school, 'psycho' => $psycho, 'tobias' => $tobias, 'lucia' => $lucia] = inboxScenario();
+    ['school' => $school, 'psycho' => $psycho, 'director' => $director, 'tobias' => $tobias, 'lucia' => $lucia] = inboxScenario();
     Accommodation::factory()->create(['school_id' => $school->id, 'student_id' => $tobias->id, 'type' => 'Sigue']);
     Accommodation::factory()->create(['school_id' => $school->id, 'student_id' => $lucia->id, 'type' => 'Egresado']);
+    Accommodation::factory()->proposal()->create([
+        'school_id' => $school->id, 'student_id' => $lucia->id, 'type' => 'Propuesta de un egresado', 'proposed_by_id' => $director->id,
+    ]);
     Tenancy::forSchool($school, function () use ($lucia, $psycho): void {
         $report = ReportDocument::create([
             'student_id' => $lucia->id, 'uploaded_by_id' => $psycho->id,
@@ -114,16 +162,17 @@ it('leaves out the accommodations and report proposals of withdrawn (soft-delete
     Sanctum::actingAs($psycho);
 
     $this->getJson('/api/v1/accommodation-inbox')->assertOk()
-        ->assertJsonCount(1, 'data')
-        ->assertJsonPath('data.0.type', 'Sigue')
-        ->assertJsonPath('data.0.student.id', $tobias->id)
+        ->assertJsonCount(0, 'to_do')
+        ->assertJsonCount(1, 'students')
+        ->assertJsonPath('students.0.student.id', $tobias->id)
+        ->assertJsonPath('students.0.accommodations.0.type', 'Sigue')
         ->assertJsonCount(0, 'report_proposals');
 });
 
-it('filters the status in SQL and paginates the inbox', function () {
+it('filters the status in SQL and paginates the students', function () {
     ['school' => $school, 'psycho' => $psycho, 'director' => $director, 'tobias' => $tobias] = inboxScenario();
-    Accommodation::factory()->count(AccommodationInboxController::PER_PAGE + 2)
-        ->create(['school_id' => $school->id, 'student_id' => $tobias->id]);
+    Student::factory()->count(AccommodationInboxController::PER_PAGE + 1)->create(['school_id' => $school->id])
+        ->each(fn (Student $student) => Accommodation::factory()->create(['school_id' => $school->id, 'student_id' => $student->id]));
     Accommodation::factory()->proposal()->create([
         'school_id' => $school->id, 'student_id' => $tobias->id, 'type' => 'Pendiente', 'proposed_by_id' => $director->id,
     ]);
@@ -136,23 +185,22 @@ it('filters the status in SQL and paginates the inbox', function () {
 
     Sanctum::actingAs($psycho);
 
+    // Tobías has nothing in force: only the students with one count.
     $this->getJson('/api/v1/accommodation-inbox')->assertOk()
-        ->assertJsonCount(AccommodationInboxController::PER_PAGE, 'data')
+        ->assertJsonCount(AccommodationInboxController::PER_PAGE, 'students')
+        ->assertJsonCount(1, 'to_do')
         ->assertJsonPath('meta.current_page', 1)
         ->assertJsonPath('meta.last_page', 2)
-        ->assertJsonPath('meta.total', AccommodationInboxController::PER_PAGE + 5);
+        ->assertJsonPath('meta.total', AccommodationInboxController::PER_PAGE + 1);
     $this->getJson('/api/v1/accommodation-inbox?page=2')->assertOk()
-        ->assertJsonCount(5, 'data')
+        ->assertJsonCount(1, 'students')
         ->assertJsonPath('meta.current_page', 2);
 
-    $this->getJson('/api/v1/accommodation-inbox?status=pending')->assertOk()
-        ->assertJsonCount(1, 'data')->assertJsonPath('data.0.inbox_status', 'pending')
-        ->assertJsonPath('meta.total', 1);
-    $inactive = $this->getJson('/api/v1/accommodation-inbox?status=inactive')->assertOk()->json('data');
+    $inactive = $this->getJson('/api/v1/accommodation-inbox?status=inactive')->assertOk()
+        ->assertJsonPath('meta.total', 1)
+        ->json('students.0.accommodations');
     expect(collect($inactive)->pluck('type')->all())->toEqualCanonicalizing(['Baja', 'Sin aprobar'])
         ->and(collect($inactive)->pluck('inbox_status')->unique()->all())->toBe(['inactive']);
-    $this->getJson('/api/v1/accommodation-inbox?status=in_force')->assertOk()
-        ->assertJsonPath('meta.total', AccommodationInboxController::PER_PAGE + 2);
     $this->getJson('/api/v1/accommodation-inbox?page=0')->assertUnprocessable();
 });
 

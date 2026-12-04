@@ -40,7 +40,10 @@ import {
   markAnnualReview,
   type AccommodationInbox,
   type InboxFilters,
+  type InboxStudent,
+  type InboxStudentsStatus,
 } from "./accommodationsPtpApi"
+import * as reportFiles from "@/features/reports/openReportFile"
 
 type Tab = "adjustments" | "annual-review"
 
@@ -75,9 +78,12 @@ const CATEGORY_ORDER: AccommodationCategory[] = ["access", "content", "criteria"
  * screen's own note pointing to where they see accommodations (P06-AJU-03/04);
  * the server answers 403 to them anyway (AccommodationPolicy::viewInbox).
  *
- * This delivery has the «Ajustes» and «Revisión anual» tabs. «PTP» comes in a
- * second delivery and «Lo que pasó al año nuevo» after closing the year
- * (screen 26), as agreed in the task.
+ * It has the «Ajustes» and «Revisión anual» tabs. Since delivery 3 (PA-144)
+ * «Ajustes» shows «Te toca» on top (the open proposals and the reports with
+ * accommodations to review) and, below, the accommodations in force per
+ * student, which open on tap. The PTP/PEI, «Importar un informe» and «Lo que
+ * pasó al año nuevo» come in later deliveries, as agreed in the task; until the
+ * PTP/PEI exists, «Te toca» has no PTP proposals and no «Ver PTP vigente».
  */
 export function AccommodationsPtpPage() {
   const { user } = useAuth()
@@ -246,8 +252,7 @@ function AdjustmentsTab({ refreshKey, onChanged }: { refreshKey: number; onChang
   const [groupId, setGroupId] = useState("")
   const [category, setCategory] = useState("")
   const [groups, setGroups] = useState<Group[]>([])
-  const [rows, setRows] = useState<AccommodationInboxRow[] | null>(null)
-  const [reports, setReports] = useState<InboxReportProposals[]>([])
+  const [inbox, setInbox] = useState<AccommodationInbox | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [version, setVersion] = useState(0)
   const [editing, setEditing] = useState<AccommodationInboxRow | null>(null)
@@ -274,9 +279,8 @@ function AdjustmentsTab({ refreshKey, onChanged }: { refreshKey: number; onChang
     fetchAccommodationInbox(filters).then(
       (inbox) => {
         if (id !== requestId.current) return
-        setRows(inbox.data)
+        setInbox(inbox)
         setMeta(inbox.meta)
-        setReports(inbox.report_proposals)
         setVersion((current) => current + 1)
         setError(null)
       },
@@ -308,6 +312,8 @@ function AdjustmentsTab({ refreshKey, onChanged }: { refreshKey: number; onChang
   function changed() {
     onChanged()
   }
+
+  const filtered = Boolean(status || groupId || category)
 
   return (
     <div className="grid gap-6">
@@ -356,22 +362,19 @@ function AdjustmentsTab({ refreshKey, onChanged }: { refreshKey: number; onChang
         </div>
       </SectionCard>
 
-      <SectionCard title="Ajustes del colegio">
+      <SectionCard title="Te toca">
         {error ? (
           <p className="text-sm text-destructive">{error}</p>
-        ) : !rows ? (
+        ) : !inbox ? (
           <p className="text-muted-foreground" role="status">
             Cargando…
           </p>
-        ) : rows.length === 0 && reports.length === 0 ? (
-          <EmptyState message="No hay ajustes con estos filtros." />
+        ) : inbox.to_do.length === 0 && inbox.report_proposals.length === 0 ? (
+          <EmptyState message={filtered ? "No hay nada pendiente con estos filtros." : "No tenés nada pendiente."} />
         ) : (
           <ul className="grid gap-3">
-            {reports.map((report) => (
-              <ReportRow key={`report-${report.report_id}`} report={report} />
-            ))}
-            {rows.map((row) => (
-              <InboxRow
+            {inbox.to_do.map((row) => (
+              <ToDoCard
                 key={`${row.id}:${version}`}
                 row={row}
                 onEdit={() => setEditing(row)}
@@ -379,42 +382,63 @@ function AdjustmentsTab({ refreshKey, onChanged }: { refreshKey: number; onChang
                 onStale={load}
               />
             ))}
+            {inbox.report_proposals.map((report) => (
+              <ReportRow key={`report-${report.report_id}`} report={report} />
+            ))}
           </ul>
         )}
-        {meta && meta.last_page > 1 && (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
-            <span>
-              Página {meta.current_page} de {meta.last_page} ({meta.total}{" "}
-              {meta.total === 1 ? "ajuste" : "ajustes"})
-            </span>
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setPage(Math.max(1, meta.current_page - 1))}
-                disabled={meta.current_page <= 1}
-              >
-                Anterior
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setPage(Math.min(meta.last_page, meta.current_page + 1))}
-                disabled={meta.current_page >= meta.last_page}
-              >
-                Siguiente
-              </Button>
-            </div>
-          </div>
-        )}
-        <p className="mt-4 text-xs text-muted-foreground">
-          Cada ajuste dice su nombre, su tipo, a qué materias se aplica, de dónde salió, quién lo
-          confirmó y, si tiene, a qué barrera responde. Ninguno tiene fecha de fin: tiene «vigente
-          desde» y se revisa una vez por año lectivo.
-        </p>
       </SectionCard>
+
+      {inbox?.students_status && (
+        <SectionCard title={studentsTitles[inbox.students_status]}>
+          {inbox.students.length === 0 ? (
+            <EmptyState message="No hay ajustes con estos filtros." />
+          ) : (
+            <ul className="grid gap-2">
+              {inbox.students.map((entry) => (
+                <StudentRow
+                  key={`${entry.student.id}:${version}`}
+                  entry={entry}
+                  status={inbox.students_status as InboxStudentsStatus}
+                  onEdit={setEditing}
+                  onChanged={changed}
+                />
+              ))}
+            </ul>
+          )}
+          {meta && meta.last_page > 1 && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+              <span>
+                Página {meta.current_page} de {meta.last_page} ({meta.total}{" "}
+                {meta.total === 1 ? "alumno" : "alumnos"})
+              </span>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage(Math.max(1, meta.current_page - 1))}
+                  disabled={meta.current_page <= 1}
+                >
+                  Anterior
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage(Math.min(meta.last_page, meta.current_page + 1))}
+                  disabled={meta.current_page >= meta.last_page}
+                >
+                  Siguiente
+                </Button>
+              </div>
+            </div>
+          )}
+          <p className="mt-4 text-xs text-muted-foreground">
+            Cada ajuste rige desde su fecha y se revisa una vez por año lectivo, en Revisión anual.
+          </p>
+        </SectionCard>
+      )}
 
       {editing && (
         <AccommodationFormDialog
@@ -432,16 +456,143 @@ function AdjustmentsTab({ refreshKey, onChanged }: { refreshKey: number; onChang
 }
 
 function studentLine(student: { name: string }, group: { name: string } | null): string {
-  return group ? `${student.name} — ${group.name}` : student.name
+  return group ? `${student.name} · ${group.name}` : student.name
+}
+
+const studentsTitles: Record<InboxStudentsStatus, string> = {
+  in_force: "Vigentes por alumno",
+  rejected: "Rechazados por alumno",
+  inactive: "De baja por alumno",
+}
+
+const studentsNouns: Record<InboxStudentsStatus, [string, string]> = {
+  in_force: ["ajuste", "ajustes"],
+  rejected: ["rechazado", "rechazados"],
+  inactive: ["de baja", "de baja"],
+}
+
+/**
+ * A card of «Te toca» (PA-144): who proposed what for whom and why; the
+ * detail, with Confirmar / Devolver / Rechazar, opens on «Revisar propuesta».
+ */
+function ToDoCard({
+  row,
+  onEdit,
+  onChanged,
+  onStale,
+}: {
+  row: AccommodationInboxRow
+  onEdit: () => void
+  onChanged: () => void
+  onStale: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const detailId = `to-do-${row.id}`
+
+  return (
+    <li className="grid gap-2 rounded-md border p-3 text-sm">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <p className="font-medium">{studentLine(row.student, row.group)}</p>
+        <Badge tone={statusTone[row.inbox_status]}>{accommodationInboxStatusLabels[row.inbox_status]}</Badge>
+      </div>
+      <p>
+        {row.proposed_by_name ? `${row.proposed_by_name} sugirió ` : "Se sugirió "}«{row.type}».
+        {row.observation && <span className="text-muted-foreground"> {row.observation}</span>}
+      </p>
+      <div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          aria-expanded={open}
+          aria-controls={detailId}
+          onClick={() => setOpen((current) => !current)}
+        >
+          {open ? "Cerrar" : "Revisar propuesta"}
+        </Button>
+      </div>
+      {open && (
+        <ul id={detailId}>
+          <ProposalItem proposal={row} onEdit={onEdit} onStepDone={onChanged} onStale={onStale} />
+        </ul>
+      )}
+    </li>
+  )
+}
+
+/** A student of «Vigentes por alumno»: name, group and how many; opens on tap. */
+function StudentRow({
+  entry,
+  status,
+  onEdit,
+  onChanged,
+}: {
+  entry: InboxStudent
+  status: InboxStudentsStatus
+  onEdit: (row: AccommodationInboxRow) => void
+  onChanged: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [fileError, setFileError] = useState<string | null>(null)
+  const [singular, plural] = studentsNouns[status]
+  const listId = `inbox-student-${entry.student.id}`
+
+  return (
+    <li className="rounded-md border text-sm">
+      <button
+        type="button"
+        className="flex w-full flex-wrap items-center justify-between gap-2 p-3 text-left hover:bg-muted/40"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => setOpen((current) => !current)}
+      >
+        <span className="font-medium">{studentLine(entry.student, entry.group)}</span>
+        <span className="text-muted-foreground">
+          {entry.count} {entry.count === 1 ? singular : plural}
+        </span>
+      </button>
+      {open && (
+        <div id={listId} className="grid gap-3 border-t p-3">
+          <ul className="grid gap-3">
+            {entry.accommodations.map((row) => (
+              <InboxRow
+                key={row.id}
+                row={row}
+                onEdit={() => onEdit(row)}
+                onChanged={onChanged}
+                onOpenReport={(reportId) => {
+                  setFileError(null)
+                  reportFiles.openReportFile(reportId, setFileError)
+                }}
+              />
+            ))}
+          </ul>
+          {fileError && (
+            <p role="alert" className="text-sm text-destructive">
+              {fileError}
+            </p>
+          )}
+          <div>
+            <Button asChild size="sm" variant="ghost">
+              <Link to={`/alumnos/${entry.student.id}/seguimiento`}>Abrir la ficha</Link>
+            </Button>
+          </div>
+        </div>
+      )}
+    </li>
+  )
 }
 
 function ReportRow({ report }: { report: InboxReportProposals }) {
   return (
     <li className="grid gap-2 rounded-md border p-3 text-sm">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <p className="font-medium">
-          {studentLine(report.student, report.group)} · Informe cargado el {formatShortDate(report.uploaded_on)}
-        </p>
+        <div>
+          <p className="font-medium">{studentLine(report.student, report.group)}</p>
+          <p className="text-muted-foreground">
+            Informe cargado el {formatShortDate(report.uploaded_on)} · ajustes por revisar
+          </p>
+        </div>
         <Badge tone="warning">Pendiente de confirmar</Badge>
       </div>
       <p className="text-muted-foreground">
@@ -475,16 +626,15 @@ function InboxRow({
   row,
   onEdit,
   onChanged,
-  onStale,
+  onOpenReport,
 }: {
   row: AccommodationInboxRow
   onEdit: () => void
   onChanged: () => void
-  onStale: () => void
+  onOpenReport: (reportId: number) => void
 }) {
   const [switchingOff, setSwitchingOff] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const isOpenProposal = row.inbox_status === "pending" || row.inbox_status === "returned"
 
   async function switchOff(category: AccommodationCategory) {
     setSwitchingOff(true)
@@ -510,33 +660,11 @@ function InboxRow({
       : null,
   ].filter(Boolean)
 
-  if (isOpenProposal) {
-    return (
-      <li className="grid gap-2">
-        <p className="text-sm font-medium">
-          {studentLine(row.student, row.group)}
-          {row.proposed_by_name && (
-            <span className="font-normal text-muted-foreground">
-              {" "}
-              · {row.proposed_as === "teacher" ? "Propuesta de un docente" : "Propuesta de Dirección"} por{" "}
-              {row.proposed_by_name}
-            </span>
-          )}
-        </p>
-        <ul>
-          <ProposalItem proposal={row} onEdit={onEdit} onStepDone={onChanged} onStale={onStale} />
-        </ul>
-      </li>
-    )
-  }
-
   return (
-    <li className="grid gap-2 rounded-md border p-3 text-sm">
+    <li className="grid gap-2 rounded-md bg-muted/30 p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p className="font-medium">
-            {studentLine(row.student, row.group)} · {row.type}
-          </p>
+          <p className="font-medium">{row.type}</p>
           <Badge tone="neutral" className="mt-1">
             {row.category ? accommodationCategoryLabels[row.category] : "Sin tipo"}
           </Badge>
@@ -544,7 +672,22 @@ function InboxRow({
         <Badge tone={statusTone[row.inbox_status]}>{accommodationInboxStatusLabels[row.inbox_status]}</Badge>
       </div>
       {row.description && <p>{row.description}</p>}
-      <p className="text-muted-foreground">{meta.join(" · ")}</p>
+      <p className="text-muted-foreground">
+        {meta.join(" · ")}
+        {/* «el informe de origen si existe» (P06): the file opens through its
+            own signed URL; ReportDocumentPolicy still decides. */}
+        {row.origin_report_id !== null && (
+          <Button
+            type="button"
+            size="sm"
+            variant="link"
+            className="h-auto px-1 py-0"
+            onClick={() => onOpenReport(row.origin_report_id as number)}
+          >
+            Abrir informe
+          </Button>
+        )}
+      </p>
       {row.inbox_status === "rejected" && row.review_note && (
         <p className="rounded-md bg-muted/50 p-2 whitespace-pre-wrap">
           <span className="font-medium">Motivo del rechazo:</span> {row.review_note}
@@ -569,9 +712,6 @@ function InboxRow({
               onConfirm={() => void switchOff(row.category as AccommodationCategory)}
             />
           )}
-          <Button asChild size="sm" variant="ghost">
-            <Link to={`/alumnos/${row.student.id}/seguimiento`}>Abrir la ficha</Link>
-          </Button>
         </div>
       )}
       {error && (
