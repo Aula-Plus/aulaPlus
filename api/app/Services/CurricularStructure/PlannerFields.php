@@ -45,7 +45,7 @@ class PlannerFields
                 ->map(fn (SchoolPlannerField $field) => $this->customField($field))
                 ->values()
                 ->all(),
-        ], PlannerFamily::cases());
+        ], PlannerFamily::plannerFamilies());
     }
 
     /**
@@ -53,15 +53,18 @@ class PlannerFields
      * the fields of each framework the group-subject follows (effective
      * offering: stored + mandatory, CurricularOfferings), with
      * the school's own fields after their family. Hidden fields are left out.
+     * ANEP brings the fields of «ANEP · Primaria» or «ANEP · Secundaria»
+     * depending on the group's education level (PlannerFamily::resolvedFor).
      *
      * @return array{frameworks: list<array<string, mixed>>, fields: list<array<string, mixed>>}
      */
     public function forGroupSubject(Group $group, Subject $subject): array
     {
         $frameworks = app(CurricularOfferings::class)->effectiveFor($group, $subject);
+        $levelKey = $group->loadMissing('educationLevel')->educationLevel?->key;
 
         $families = $frameworks
-            ->map(fn ($framework) => $framework->planner_family)
+            ->map(fn ($framework) => $framework->planner_family?->resolvedFor($levelKey))
             ->filter()
             ->unique()
             ->values();

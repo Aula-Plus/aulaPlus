@@ -7,6 +7,11 @@ import { ClassPage } from "./ClassPage"
 import * as classesApi from "./classesApi"
 import type { ClassDetail } from "./classesApi"
 
+let roles = ["psychopedagogue"]
+vi.mock("@/features/auth/AuthContext", () => ({
+  useAuth: () => ({ user: { id: 1, name: "Ana", email: "a@x.com", roles } }),
+}))
+
 function makeClass(overrides: Partial<ClassDetail> = {}): ClassDetail {
   return {
     id: 77,
@@ -51,9 +56,19 @@ function renderPage() {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  roles = ["psychopedagogue"]
 })
 
 describe("ClassPage", () => {
+  it("sends a teacher back to «Mis clases», never to «Nueva clase» (ClickUp 1dfd3mc6fjv)", async () => {
+    roles = ["teacher"]
+    vi.spyOn(classesApi, "fetchClass").mockResolvedValue(makeClass())
+    renderPage()
+
+    expect(await screen.findByRole("link", { name: /Mis clases/ })).toHaveAttribute("href", "/mis-clases")
+    expect(screen.queryByRole("link", { name: /Nueva clase/ })).not.toBeInTheDocument()
+  })
+
   it("shows the confirmed sections and closes the class in one tap with «Todo»", async () => {
     vi.spyOn(classesApi, "fetchClass").mockResolvedValue(makeClass())
     const close = vi

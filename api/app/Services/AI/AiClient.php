@@ -5,12 +5,14 @@ namespace App\Services\AI;
 use App\Enums\AiCallOutcome;
 use App\Models\AiUsageRecord;
 use App\Support\AiProvider;
+use Aws\Exception\CredentialsException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Psr\Http\Message\RequestInterface;
 use Throwable;
 
 /**
@@ -18,9 +20,11 @@ use Throwable;
  * Claude on Amazon Bedrock, by `AI_PROVIDER`). Callers keep their prompts,
  * parsing and error messages; this class only sends and reports.
  *
- * Bedrock is reached with plain HTTP and a Bedrock API key (bearer token):
- * same Messages body without `model` and with Bedrock's `anthropic_version`;
- * the response has the same shape as Anthropic's.
+ * Bedrock is reached with plain HTTP, authenticated either by a Bedrock API
+ * key (bearer token, `BEDROCK_AUTH=api_key`) or by SigV4 with the
+ * environment's AWS role (`BEDROCK_AUTH=iam`, production): same Messages body
+ * without `model` and with Bedrock's `anthropic_version`; the response has the
+ * same shape as Anthropic's.
  *
  * When the call has a subject, one AiUsageRecord is written with counts and
  * ids only — never prompts, responses or keys (CLAUDE.md rules 2 and 11).
@@ -59,8 +63,7 @@ class AiClient
 
         [$request, $url, $body] = $provider === AiProvider::BEDROCK
             ? [
-                Http::withToken((string) config('services.bedrock.api_key'))
-                    ->withHeaders(['content-type' => 'application/json', 'accept' => 'application/json']),
+                $this->bedrockRequest(),
                 sprintf(
                     'https://bedrock-runtime.%s.amazonaws.com/model/%s/invoke',
                     config('services.bedrock.region'),
@@ -95,11 +98,35 @@ class AiClient
             $result = $this->fromResponse($response, $provider, $model, $started);
         } catch (ConnectionException) {
             $result = new AiCallResult(AiCallOutcome::Unreachable, null, null, new AiUsage, $this->elapsedMs($started), $provider, $model);
+        } catch (CredentialsException $e) {
+            // Class name only: the message could carry credential material.
+            Log::warning('ai.credentials_unavailable', ['feature' => $call->feature, 'error' => $e::class]);
+            $result = new AiCallResult(AiCallOutcome::Unreachable, null, null, new AiUsage, $this->elapsedMs($started), $provider, $model);
         }
 
         $this->record($call, $result);
 
         return $result;
+    }
+
+    /**
+     * The Bedrock request, authenticated per `BEDROCK_AUTH`. With the role,
+     * the signature is computed at send time over the final body, so each
+     * retry is signed afresh.
+     */
+    private function bedrockRequest(): PendingRequest
+    {
+        $request = Http::withHeaders(['content-type' => 'application/json', 'accept' => 'application/json']);
+
+        if (AiProvider::bedrockAuth() === AiProvider::AUTH_IAM) {
+            $region = (string) config('services.bedrock.region');
+
+            return $request->withRequestMiddleware(
+                fn (RequestInterface $outgoing) => app(BedrockRequestSigner::class)->sign($outgoing, $region),
+            );
+        }
+
+        return $request->withToken((string) config('services.bedrock.api_key'));
     }
 
     private function configure(PendingRequest $request, AiCall $call): PendingRequest

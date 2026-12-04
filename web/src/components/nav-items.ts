@@ -3,11 +3,13 @@ import {
   Bell,
   BellRing,
   BookOpen,
+  BookOpenCheck,
   Building2,
   CalendarRange,
   CalendarDays,
   ChartScatter,
   CalendarCog,
+  ClipboardCheck,
   ClipboardList,
   FolderOpen,
   PackageCheck,
@@ -34,6 +36,7 @@ import {
   canOpenPsychopedagogySpace,
   canEditScreeningTestDesign,
   canGenerateClasses,
+  canListOwnWork,
   canManageGradesVisibility,
   canManageAlertSettings,
   canManageCurricularStructure,
@@ -96,7 +99,7 @@ export function buildNavSections(
         // Screen 06 — Ajustes y PTP (ClickUp 1dfd3mc4bgc): psychopedagogy's
         // own inbox of every accommodation; nobody else enters (P06-DEC-07).
         ...(canOpenAccommodationsInbox(user)
-          ? [{ to: "/ajustes-y-ptp", label: "Ajustes y PTP", icon: ListChecks }]
+          ? [{ to: "/ajustes-y-ptp", label: "Ajustes y PTP/PEI", icon: ListChecks }]
           : []),
         // Screen 10 — Espacio de psicopedagogía (ClickUp 1dfd3mc4bge): the
         // team's own space; Dirección gets its limited view, no teacher enters.
@@ -112,6 +115,14 @@ export function buildNavSections(
         // Screen 14 «Nueva clase» (ClickUp 86e3jujh0): the direct entry, for
         // teachers only — the unit entry is in the Programa anual.
         ...(canGenerateClasses(user) ? [{ to: "/nueva-clase", label: "Nueva clase", icon: Sparkles }] : []),
+        // «Mis clases» and «Mis evaluaciones» (ClickUp 1dfd3mc6fjv): the
+        // teacher's own lists, with filters.
+        ...(canListOwnWork(user)
+          ? [
+              { to: "/mis-clases", label: "Mis clases", icon: BookOpenCheck },
+              { to: "/mis-evaluaciones", label: "Mis evaluaciones", icon: ClipboardCheck },
+            ]
+          : []),
         // Screen 19 «Materiales» (ClickUp 1dfd3mc4bgx): every role; what
         // each sees and may do is decided server-side (MaterialPolicy).
         ...(user ? [{ to: "/materiales", label: "Materiales", icon: FolderOpen }] : []),

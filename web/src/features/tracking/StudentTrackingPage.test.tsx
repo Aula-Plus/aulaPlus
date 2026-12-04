@@ -708,6 +708,52 @@ describe("StudentTrackingPage", () => {
     ).toHaveLength(1)
   })
 
+  // ClickUp 1dfd3mc4bgc (Eitán, 17/11): an accommodation with a linked
+  // barrier marks it; without one, nothing is said.
+  it("marks the barrier linked to an accommodation in the full list (direction)", async () => {
+    const tracking = baseTracking()
+    tracking.accommodations = [
+      { ...pendingAccommodation({ id: 1, is_effective: true }), barriers: [{ id: 9, label: "Lectura lenta" }] },
+      { ...pendingAccommodation({ id: 2, is_effective: true }), barriers: [] },
+    ]
+    vi.spyOn(trackingApi, "fetchStudentTracking").mockResolvedValue(tracking)
+    vi.spyOn(trackingApi, "fetchStudentComments").mockResolvedValue([])
+
+    renderPage("director")
+    await openTab("Ajustes")
+
+    expect(await screen.findByText("Barrera: Lectura lenta")).toBeInTheDocument()
+    expect(screen.getAllByText(/^Barrera:/)).toHaveLength(1)
+    expect(screen.queryByText(/Sin barrera/)).not.toBeInTheDocument()
+  })
+
+  it("marks the barrier linked to an accommodation in what a teacher sees", async () => {
+    const tracking = baseTracking()
+    tracking.support_chips = {
+      accommodations: [
+        {
+          id: 1,
+          label: "Tiempo extendido 25%",
+          starts_on: null,
+          subjects: [],
+          assessment_types: null,
+          barriers: [{ id: 2, label: "Lectura de textos largos" }],
+        },
+        { id: 3, label: "Calculadora", starts_on: null, subjects: [], assessment_types: null, barriers: [] },
+      ],
+      barriers: [{ id: 2, label: "Lectura de textos largos" }],
+    }
+    vi.spyOn(trackingApi, "fetchStudentTracking").mockResolvedValue(tracking)
+    vi.spyOn(trackingApi, "fetchStudentComments").mockResolvedValue([])
+
+    renderPage("teacher")
+    await openTab("Ajustes")
+
+    expect(await screen.findByText("Barrera: Lectura de textos largos")).toBeInTheDocument()
+    expect(screen.getAllByText(/^Barrera:/)).toHaveLength(1)
+    expect(screen.queryByText(/Sin barrera/)).not.toBeInTheDocument()
+  })
+
   it("populates the deactivation select from recent_assessments without an extra fetch", async () => {
     const tracking = baseTracking()
     tracking.accommodations = [

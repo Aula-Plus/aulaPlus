@@ -917,7 +917,13 @@ export interface SupportChip {
  * teacher the general ones and those scoped to a subject they teach the
  * student — never origin, validator or review date.
  */
-export interface AccommodationChip extends SupportChip, AccommodationScope {}
+export interface AccommodationChip extends SupportChip, AccommodationScope {
+  /**
+   * The student's active barriers linked to it (ClickUp 1dfd3mc4bgc), the same
+   * ones the viewer gets in `support_chips.barriers`. Empty → nothing is said.
+   */
+  barriers?: SupportChip[]
+}
 
 export interface StudentTracking {
   student: Student
@@ -943,7 +949,8 @@ export interface StudentTracking {
    */
   grades_truncated: boolean
   grades_view: GradesView
-  accommodations?: Accommodation[]
+  /** Each one with its linked active barriers (ClickUp 1dfd3mc4bgc). */
+  accommodations?: (Accommodation & { barriers?: SupportChip[] })[]
   accommodations_count: number
   barriers?: Barrier[]
   barriers_count: number

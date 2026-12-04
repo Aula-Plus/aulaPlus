@@ -3,6 +3,7 @@
 namespace App\Actions\AI;
 
 use App\Models\Unit;
+use App\Models\User;
 use App\Services\Units\UnitPlanner;
 use App\Support\StudentNameMatcher;
 
@@ -44,7 +45,7 @@ class BuildUnitPlannerInput
     /**
      * @return array{read: bool, reason: string|null, values: array<string, mixed>|null}
      */
-    public function __invoke(?Unit $unit): array
+    public function __invoke(?Unit $unit, ?User $requester = null): array
     {
         if ($unit === null) {
             return ['read' => false, 'reason' => self::REASON_NO_UNIT, 'values' => null];
@@ -87,7 +88,11 @@ class BuildUnitPlannerInput
         $resources = $resourcesShown
             ? array_values(array_map(
                 fn (array $resource): string => $this->withoutNames((string) $resource['name'], $names),
-                array_filter($planner['resources'], fn (array $resource) => ! in_array($resource['key'], $unchecked, true)),
+                array_filter(
+                    $planner['resources'],
+                    fn (array $resource) => ! in_array($resource['key'], $unchecked, true)
+                        && $this->requesterMaySee($resource, $unit, $requester),
+                ),
             ))
             : [];
 
@@ -103,20 +108,22 @@ class BuildUnitPlannerInput
     }
 
     /**
-     * The value with every student name in its texts replaced by «…»; numbers
-     * and other scalars pass as they are, lists are cleaned item by item.
+     * The plan teacher's own resources («solo míos») are seen only by that
+     * teacher (GroupAddedResourcePolicy::view): when a co-teacher of the
+     * subject plans a class from a colleague's unit (P14-DEC-61), they never
+     * reach the AI, so the draft cannot echo them back to the co-teacher.
+     *
+     * @param  array{key: string, name: string, source: string}  $resource
      */
+    protected function requesterMaySee(array $resource, Unit $unit, ?User $requester): bool
+    {
+        return $resource['source'] !== 'own'
+            || ($requester !== null && $requester->id === $unit->annualPlan->teacher_id);
+    }
+
     protected function withoutNames(mixed $value, StudentNameMatcher $names): mixed
     {
-        if (is_string($value)) {
-            return $names->redact($value);
-        }
-
-        if (is_array($value)) {
-            return array_map(fn (mixed $item): mixed => $this->withoutNames($item, $names), $value);
-        }
-
-        return $value;
+        return $names->redactAll($value);
     }
 
     /**

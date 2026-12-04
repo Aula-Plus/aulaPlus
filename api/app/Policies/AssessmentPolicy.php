@@ -46,6 +46,16 @@ class AssessmentPolicy
             || ($assessment->group !== null && $user->can('view', $assessment->group));
     }
 
+    /**
+     * «Mis evaluaciones» (ClickUp 1dfd3mc6fjv): a teacher's own accumulated assessments.
+     * Psicopedagogía and Dirección see them from the group and the student
+     * instead, so they have no such list.
+     */
+    public function listOwn(User $user): bool
+    {
+        return $user->hasRole(Role::Teacher->value);
+    }
+
     public function create(User $user): bool
     {
         return $user->hasRole(Role::Teacher->value);

@@ -41,6 +41,7 @@ import {
   type GradeAccommodation,
   type StudentGrade,
   type StudentTracking,
+  type SupportChip,
   type TherapeuticCompanion,
 } from "@/types"
 import { AccommodationFormDialog } from "./AccommodationFormDialog"
@@ -417,6 +418,7 @@ export function StudentTrackingPage() {
                               <p className="text-muted-foreground">
                                 {capitalize(describeAccommodationScope(accommodation))}
                               </p>
+                              <LinkedBarriers barriers={accommodation.barriers} />
                               {/* This full record only reaches psychopedagogy and direction. */}
                               {(accommodation.origin ||
                                 (accommodation.review_status === "confirmed" &&
@@ -843,6 +845,20 @@ function Row({ label, value }: { label: string; value: string }) {
 }
 
 /**
+ * «Barrera: …» under an accommodation linked to one or more of the student's
+ * active barriers (ClickUp 1dfd3mc4bgc, Eitán 17/11); nothing when none is
+ * linked, same as the Ajustes y PTP/PEI inbox.
+ */
+function LinkedBarriers({ barriers }: { barriers?: SupportChip[] }) {
+  if (!barriers || barriers.length === 0) return null
+  return (
+    <p className="text-muted-foreground">
+      Barrera: {barriers.map((barrier) => barrier.label).join(", ")}
+    </p>
+  )
+}
+
+/**
  * What a viewer without clinical-profile access sees in "Ajustes": each support
  * to apply with since when and where it applies — «Ortografía no puntúa — desde
  * el 02/04 — en Idioma Español y Literatura». The server only sends a teacher
@@ -868,6 +884,7 @@ function SupportsReadOnly({
               <li key={chip.id} className="rounded-md border p-3 text-sm">
                 <span className="font-medium">{chip.label}</span>
                 <span className="text-muted-foreground"> — {describeAccommodationScope(chip)}</span>
+                <LinkedBarriers barriers={chip.barriers} />
               </li>
             ))}
           </ul>

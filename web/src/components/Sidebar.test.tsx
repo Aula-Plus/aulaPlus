@@ -178,6 +178,20 @@ describe("Sidebar", () => {
     expect(screen.queryByRole("link", { name: "Nueva clase" })).not.toBeInTheDocument()
   })
 
+  it("gives «Mis clases» and «Mis evaluaciones» to teachers only (ClickUp 1dfd3mc6fjv)", () => {
+    renderSidebar("teacher")
+    expect(screen.getByRole("link", { name: "Mis clases" })).toHaveAttribute("href", "/mis-clases")
+    expect(screen.getByRole("link", { name: "Mis evaluaciones" })).toHaveAttribute("href", "/mis-evaluaciones")
+    cleanup()
+
+    for (const role of ["psychopedagogue", "director"] as const) {
+      renderSidebar(role)
+      expect(screen.queryByRole("link", { name: "Mis clases" })).not.toBeInTheDocument()
+      expect(screen.queryByRole("link", { name: "Mis evaluaciones" })).not.toBeInTheDocument()
+      cleanup()
+    }
+  })
+
   it("shows the adoption link and its section only to a director", () => {
     renderSidebar("director")
     expect(screen.getByRole("link", { name: "Adopción" })).toBeInTheDocument()
@@ -210,6 +224,12 @@ describe("Sidebar", () => {
       "href",
       "/administracion/evaluacion-y-juicios",
     )
+  })
+
+  // ClickUp 1dfd3mc4bgc (Eitán, 22/11): «PTP» reads «PTP/PEI» everywhere.
+  it("links psychopedagogy to «Ajustes y PTP/PEI» (screen 06)", () => {
+    renderSidebar("psychopedagogue")
+    expect(screen.getByRole("link", { name: "Ajustes y PTP/PEI" })).toHaveAttribute("href", "/ajustes-y-ptp")
   })
 
   it.each(["teacher", "psychopedagogue"] as const)("hides «Evaluación y juicios» from %s", (role) => {

@@ -1,0 +1,155 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    name: Deploy to AWS (eu-west-1)
+    needs: ci
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      AWS_REGION: eu-west-1
+      SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SHA }}
+
+      - name: AWS credentials (OIDC, no stored keys)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # ECR tags are immutable: a re-run of the same SHA reuses the already pushed image.
+      - name: Check whether the image tag already exists
+        id: image
+        env:
+          ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+        run: |
+          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids imageTag="$SHA" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: docker/setup-qemu-action@v4
+        if: steps.image.outputs.exists != 'true'
+
+      - uses: docker/setup-buildx-action@v4
+        if: steps.image.outputs.exists != 'true'
+
+      - name: Build and push API image (arm64)
+        if: steps.image.outputs.exists != 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: api
+          platforms: linux/arm64
+          push: true
+          tags: ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:${{ env.SHA }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Register task definitions with the new image
+        id: taskdefs
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:${{ env.SHA }}
+          PREFIX: ${{ vars.ECS_PREFIX }}
+        run: |
+          for family in web worker migrate; do
+            aws ecs describe-task-definition --task-definition "$PREFIX-$family" --query taskDefinition > current.json
+            jq --arg img "$IMAGE" '.containerDefinitions |= map(.image = $img)
+              | del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities, .registeredAt, .registeredBy)' current.json > next.json
+            arn=$(aws ecs register-task-definition --cli-input-json file://next.json --query taskDefinition.taskDefinitionArn --output text)
+            echo "${family}=${arn}" >> "$GITHUB_OUTPUT"
+          done
+
+      - name: Run migrations and seeders
+        env:
+          CLUSTER: ${{ vars.ECS_CLUSTER }}
+          MIGRATE_TASKDEF: ${{ steps.taskdefs.outputs.migrate }}
+          SUBNETS: ${{ vars.SUBNETS }}
+          APP_SECURITY_GROUP: ${{ vars.APP_SECURITY_GROUP }}
+        run: |
+          task=$(aws ecs run-task --cluster "$CLUSTER" --launch-type FARGATE \
+            --task-definition "$MIGRATE_TASKDEF" \
+            --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$APP_SECURITY_GROUP],assignPublicIp=ENABLED}" \
+            --query 'tasks[0].taskArn' --output text)
+          aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$task"
+          code=$(aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$task" --query 'tasks[0].containers[0].exitCode' --output text)
+          echo "migrate exit code: $code"
+          test "$code" = "0"
+
+      - name: Roll out web and worker
+        env:
+          CLUSTER: ${{ vars.ECS_CLUSTER }}
+          PREFIX: ${{ vars.ECS_PREFIX }}
+          WEB_TASKDEF: ${{ steps.taskdefs.outputs.web }}
+          WORKER_TASKDEF: ${{ steps.taskdefs.outputs.worker }}
+        run: |
+          aws ecs update-service --cluster "$CLUSTER" --service "$PREFIX-web" --task-definition "$WEB_TASKDEF" > /dev/null
+          aws ecs update-service --cluster "$CLUSTER" --service "$PREFIX-worker" --task-definition "$WORKER_TASKDEF" > /dev/null
+          aws ecs wait services-stable --cluster "$CLUSTER" --services "$PREFIX-web" "$PREFIX-worker"
+
+      # A circuit-breaker rollback leaves a "stable" service on the old revision: check the rollout landed.
+      - name: Verify the rollout landed
+        env:
+          CLUSTER: ${{ vars.ECS_CLUSTER }}
+          PREFIX: ${{ vars.ECS_PREFIX }}
+          WEB_TASKDEF: ${{ steps.taskdefs.outputs.web }}
+          WORKER_TASKDEF: ${{ steps.taskdefs.outputs.worker }}
+        run: |
+          web_def=$(aws ecs describe-services --cluster "$CLUSTER" --services "$PREFIX-web" --query 'services[0].taskDefinition' --output text)
+          worker_def=$(aws ecs describe-services --cluster "$CLUSTER" --services "$PREFIX-worker" --query 'services[0].taskDefinition' --output text)
+          echo "web running: $web_def"
+          echo "worker running: $worker_def"
+          if [ "$web_def" != "$WEB_TASKDEF" ] || [ "$worker_def" != "$WORKER_TASKDEF" ]; then
+            echo "::error::Rollout did not land (rolled back?). Expected web=$WEB_TASKDEF worker=$WORKER_TASKDEF"
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build SPA
+        working-directory: web
+        env:
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
+        run: npm ci && npm run build
+
+      - name: Publish SPA
+        env:
+          BUCKET: ${{ vars.FRONTEND_BUCKET }}
+          DISTRIBUTION_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
+        run: |
+          # Hashed bundles: cache for a year. Old ones are kept so open tabs keep working.
+          aws s3 sync web/dist/assets "s3://$BUCKET/assets" --cache-control "public,max-age=31536000,immutable"
+          # Everything else (index.html, favicons): always revalidate.
+          aws s3 sync web/dist "s3://$BUCKET" --exclude "assets/*" --cache-control "no-cache"
+          aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths "/*" > /dev/null
