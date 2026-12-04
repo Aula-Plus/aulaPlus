@@ -11,7 +11,9 @@ use App\Models\AccommodationProposal;
 use App\Models\Student;
 use App\Support\SchoolTime;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Pagination\LengthAwarePaginator;
 
 /**
  * «Ajustes y PTP» › Ajustes (screen 06, ClickUp 1dfd3mc4bgc): psychopedagogy's
@@ -23,6 +25,12 @@ use Illuminate\Http\JsonResponse;
  * out of each student's file, is the roster the screen's red line keeps away
  * from teachers. The actions themselves reuse the existing endpoints and
  * policies (confirm/return/reject a direction proposal, edit, switch off).
+ *
+ * Since delivery 3 (PA-144) it answers in two parts: «Te toca», the open
+ * proposals (pending or returned) waiting for psychopedagogy, and below, per
+ * student (paginated by student), the accommodations in force — or the
+ * rejected / switched-off ones when the status filter asks for them. The
+ * filters (status, group, type) apply to both.
  *
  * Each row carries an `inbox_status`, derived from the stored fields:
  * - pending / returned / rejected: a direction proposal in that state.
@@ -38,41 +46,79 @@ class AccommodationInboxController extends Controller
 {
     public const STATUSES = ['in_force', 'pending', 'returned', 'rejected', 'inactive'];
 
-    public const PER_PAGE = 50;
+    /** The states of «Te toca»: what is waiting for psychopedagogy. */
+    public const TO_DO_STATUSES = ['pending', 'returned'];
+
+    /** The states listed per student below «Te toca»; the first is the default. */
+    public const STUDENT_STATUSES = ['in_force', 'rejected', 'inactive'];
+
+    /** Students per page in «Vigentes por alumno». */
+    public const PER_PAGE = 25;
 
     public function index(AccommodationInboxRequest $request): JsonResponse
     {
         $filters = $request->validated();
         $year = SchoolTime::today()->year;
+        $status = $filters['status'] ?? null;
 
-        // Only students still on the roll: a withdrawn (soft-deleted) student's
-        // accommodations stay in the database but leave the inbox, as they
-        // already leave the annual review (whereHas honours SoftDeletes and
-        // the SchoolScope).
+        // «Te toca» (PA-144): the open proposals, oldest first, whatever the
+        // page; empty when the status filter asks for something else.
+        $toDoStatuses = $status === null ? self::TO_DO_STATUSES : array_intersect(self::TO_DO_STATUSES, [$status]);
+        $toDo = $toDoStatuses === []
+            ? collect()
+            : $this->accommodations($filters, $year)
+                ->whereIn('review_status', $toDoStatuses)
+                ->with(['student' => fn ($student) => $student->select('id', 'school_id', 'full_name'), ...$this->groupRelation('student.groups', $year)])
+                ->orderBy('id')
+                ->get()
+                ->map(fn (Accommodation $accommodation): array => $this->row($request, $accommodation, $accommodation->student))
+                ->values();
+
+        // Below, per student (PA-144): the accommodations in force by default,
+        // or the rejected / switched-off ones when the filter asks for them.
+        $studentStatus = $status === null ? self::STUDENT_STATUSES[0] : (in_array($status, self::STUDENT_STATUSES, true) ? $status : null);
+        $students = $studentStatus === null
+            ? null
+            : $this->studentsWith($filters, $studentStatus, $year);
+
+        return response()->json([
+            'to_do' => $toDo,
+            'report_proposals' => $this->reportProposals($filters, $year),
+            'students_status' => $studentStatus,
+            'students' => $students === null ? [] : collect($students->items())
+                ->map(fn (Student $student): array => [
+                    'student' => ['id' => $student->id, 'name' => $student->full_name],
+                    'group' => $this->group($student),
+                    'count' => $student->accommodations->count(),
+                    'accommodations' => $student->accommodations
+                        ->map(fn (Accommodation $accommodation): array => $this->row($request, $accommodation, $student))
+                        ->values(),
+                ])
+                ->values(),
+            'meta' => [
+                'current_page' => $students?->currentPage() ?? 1,
+                'last_page' => $students?->lastPage() ?? 1,
+                'total' => $students?->total() ?? 0,
+            ],
+        ]);
+    }
+
+    /**
+     * The school's accommodations of students still on the roll (a withdrawn,
+     * soft-deleted student's leave the inbox, as they leave the annual review:
+     * whereHas honours SoftDeletes and the SchoolScope), with the group and
+     * type filters and what every row shows.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return Builder<Accommodation>
+     */
+    protected function accommodations(array $filters, int $year): Builder
+    {
         $query = Accommodation::query()
             ->whereHas('student')
-            ->where(fn (Builder $review) => $review
-                ->whereNull('review_status')
-                ->orWhere('review_status', '!=', AccommodationReviewStatus::Withdrawn->value))
-            ->with([
-                'subjects',
-                'proposedBy:id,name',
-                'reviewedBy:id,name',
-                'createdBy:id,name',
-                'latestReviewEvent',
-                'submittedReviewEvent',
-                'barriers:id,description',
-                'student' => fn ($student) => $student->select('id', 'school_id', 'full_name'),
-                'student.groups' => fn ($groups) => $groups->wherePivot('school_year', $year)->select('groups.id', 'groups.name'),
-            ])
-            ->orderBy('student_id')
-            ->orderBy('id');
+            ->with($this->rowRelations());
 
-        if (isset($filters['category'])) {
-            $filters['category'] === 'none'
-                ? $query->whereNull('category')
-                : $query->where('category', $filters['category']);
-        }
+        $this->applyCategory($query, $filters);
 
         if (isset($filters['group_id'])) {
             $query->whereHas('student.groups', fn (Builder $groups) => $groups
@@ -80,11 +126,91 @@ class AccommodationInboxController extends Controller
                 ->where('group_student.school_year', $year));
         }
 
-        // The status filter runs in SQL (mirror of status()), so a daily
-        // «Pendiente» look never hydrates every accommodation of the school.
-        match ($filters['status'] ?? null) {
-            'pending' => $query->where('review_status', AccommodationReviewStatus::Pending->value),
-            'returned' => $query->where('review_status', AccommodationReviewStatus::Returned->value),
+        return $query;
+    }
+
+    /**
+     * Students with at least one accommodation in the given state (and type),
+     * by name, each with those accommodations.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return LengthAwarePaginator<int, Student>
+     */
+    protected function studentsWith(array $filters, string $status, int $year): LengthAwarePaginator
+    {
+        $matching = function (Builder $query) use ($filters, $status): void {
+            $this->applyCategory($query, $filters);
+            $this->applyStatus($query, $status);
+        };
+
+        $query = Student::query()
+            ->select('id', 'school_id', 'full_name')
+            ->whereHas('accommodations', $matching)
+            ->with([
+                'accommodations' => function (HasMany $relation) use ($matching): void {
+                    $matching($relation->getQuery());
+                    $relation->with($this->rowRelations())->orderBy('id');
+                },
+                ...$this->groupRelation('groups', $year),
+            ])
+            ->orderBy('full_name')
+            ->orderBy('id');
+
+        if (isset($filters['group_id'])) {
+            $query->whereHas('groups', fn (Builder $groups) => $groups
+                ->where('groups.id', $filters['group_id'])
+                ->where('group_student.school_year', $year));
+        }
+
+        return $query->paginate(self::PER_PAGE);
+    }
+
+    /**
+     * @return list<string>
+     */
+    protected function rowRelations(): array
+    {
+        return [
+            'subjects',
+            'proposedBy:id,name',
+            'reviewedBy:id,name',
+            'createdBy:id,name',
+            'latestReviewEvent',
+            'submittedReviewEvent',
+            'barriers:id,description',
+        ];
+    }
+
+    /**
+     * @return array<string, \Closure>
+     */
+    protected function groupRelation(string $relation, int $year): array
+    {
+        return [$relation => fn ($groups) => $groups->wherePivot('school_year', $year)->select('groups.id', 'groups.name')];
+    }
+
+    /**
+     * @param  Builder<Accommodation>  $query
+     * @param  array<string, mixed>  $filters
+     */
+    protected function applyCategory(Builder $query, array $filters): void
+    {
+        if (isset($filters['category'])) {
+            $filters['category'] === 'none'
+                ? $query->whereNull('category')
+                : $query->where('category', $filters['category']);
+        }
+    }
+
+    /**
+     * The status filter runs in SQL (mirror of status()), so a daily look
+     * never hydrates every accommodation of the school.
+     *
+     * @param  Builder<Accommodation>  $query
+     */
+    protected function applyStatus(Builder $query, string $status): void
+    {
+        match ($status) {
             'rejected' => $query->where('review_status', AccommodationReviewStatus::Rejected->value),
             'in_force' => $query->effective(),
             // Confirmed but not effective, spelled out instead of NOT(effective)
@@ -98,31 +224,25 @@ class AccommodationInboxController extends Controller
                         ->orWhere('accommodations.approved', false)))),
             default => null,
         };
+    }
 
-        $page = $query->paginate(self::PER_PAGE);
-
-        $rows = $page->getCollection()
-            ->map(fn (Accommodation $accommodation): array => [
-                ...(new AccommodationResource($accommodation))->resolve($request),
-                'inbox_status' => $this->status($accommodation),
-                'student' => ['id' => $accommodation->student?->id, 'name' => $accommodation->student?->full_name],
-                'group' => $this->group($accommodation->student),
-                'barriers' => $accommodation->barriers
-                    ->map(fn ($barrier): array => ['id' => $barrier->id, 'description' => $barrier->description])
-                    ->values(),
-                'confirmed_by_name' => $this->confirmedBy($accommodation),
-            ])
-            ->values();
-
-        return response()->json([
-            'data' => $rows,
-            'meta' => [
-                'current_page' => $page->currentPage(),
-                'last_page' => $page->lastPage(),
-                'total' => $page->total(),
-            ],
-            'report_proposals' => $this->reportProposals($filters, $year),
-        ]);
+    /**
+     * One accommodation as the inbox shows it.
+     *
+     * @return array<string, mixed>
+     */
+    protected function row(AccommodationInboxRequest $request, Accommodation $accommodation, ?Student $student): array
+    {
+        return [
+            ...(new AccommodationResource($accommodation))->resolve($request),
+            'inbox_status' => $this->status($accommodation),
+            'student' => ['id' => $student?->id, 'name' => $student?->full_name],
+            'group' => $this->group($student),
+            'barriers' => $accommodation->barriers
+                ->map(fn ($barrier): array => ['id' => $barrier->id, 'description' => $barrier->description])
+                ->values(),
+            'confirmed_by_name' => $this->confirmedBy($accommodation),
+        ];
     }
 
     protected function status(Accommodation $accommodation): string
