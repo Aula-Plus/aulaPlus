@@ -39,6 +39,15 @@ class StudentPerformanceTimelineController extends Controller
             // Plain arrays (not the default `data`-wrapped collection): the
             // spec's response is { "results": [...], "marks": [...] }.
             'results' => StudentAssessmentResultResource::collection($timeline['results'])->resolve($request),
+            // «Escala de rúbrica» (PA-088, ClickUp 1dfd3mc6exj): the level
+            // results and the scales whose levels make the axis (empty
+            // outside Primaria).
+            'rubric_results' => $timeline['rubric_results'],
+            'rubric_scales' => $timeline['rubric_scales'],
+            // The school's «Mostrar la calificación numérica junto al nivel de
+            // avance» (PA-094): switched off, the chart offers no «Nota de 1 a
+            // 10» next to the rubric axis (Eitán, 03/12).
+            'numeric_grade_shown' => $timeline['numeric_grade_shown'],
             'marks' => $timeline['marks'],
         ]);
     }

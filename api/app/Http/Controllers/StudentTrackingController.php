@@ -17,6 +17,7 @@ use App\Services\CommentTrendDetector;
 use App\Services\GradeAccessRule;
 use App\Services\ResultScales;
 use App\Services\StudentGradeAccess;
+use App\Support\SchoolTime;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
@@ -166,6 +167,13 @@ class StudentTrackingController extends Controller
      */
     protected function subjectAggregates(Student $student, GradeAccessRule $rule): array
     {
+        // Only this school year's levels hide the block: a student promoted
+        // from Primaria keeps «Desempeño por materia» in 7.° (decision 2A).
+        $year = SchoolTime::today()->year;
+        $currentLevel = 'CASE WHEN assessment_results.official_scale_level_id IS NOT NULL '
+            .'AND assessments.administered_at >= ? AND assessments.administered_at < ? THEN 1 END';
+        $yearBounds = [sprintf('%04d-01-01', $year), sprintf('%04d-01-01', $year + 1)];
+
         return $this->visibleResults($student, $rule)
             ->join('subjects', 'subjects.id', '=', 'assessments.subject_id')
             ->groupBy('subjects.id', 'subjects.name')
@@ -175,13 +183,21 @@ class StudentTrackingController extends Controller
             // the same denominator (the scored results).
             ->selectRaw('subjects.id as subject_id, subjects.name as subject_name, '
                 .'ROUND(AVG(assessment_results.score), 2) as average, '
-                .'COUNT(assessment_results.score) as assessment_count')
+                .'COUNT(assessment_results.score) as assessment_count, '
+                // Results recorded as a scale level (Primaria): never averaged.
+                // The SPA hides «Desempeño por materia» when there are any,
+                // until the averages sketch exists (ClickUp 1dfd3mc6exj).
+                .'COUNT('.$currentLevel.') as scale_level_count', $yearBounds)
+            // A subject with only levels from past years has nothing to show
+            // here (no score, no level this year): never a «0 evaluaciones» row.
+            ->havingRaw('COUNT(assessment_results.score) > 0 OR COUNT('.$currentLevel.') > 0', $yearBounds)
             ->get()
             ->map(fn ($row) => [
                 'subject_id' => (int) $row->subject_id,
                 'subject_name' => $row->subject_name,
                 'average' => (float) $row->average,
                 'assessment_count' => (int) $row->assessment_count,
+                'scale_level_count' => (int) $row->scale_level_count,
             ])
             ->all();
     }
