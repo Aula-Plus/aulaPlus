@@ -10,9 +10,11 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { RequestErrorNotice } from "@/components/ui/request-error-notice"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useAuth } from "@/features/auth/AuthContext"
 import { isTeacher } from "@/lib/permissions"
+import { canRetry, describeRequestError, type RequestErrorInfo } from "@/lib/requestError"
 import { formatShortDate } from "@/lib/utils"
 import {
   fetchAnnualPlan,
@@ -111,6 +113,7 @@ function NewClassForm() {
   const [requirements, setRequirements] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [requestError, setRequestError] = useState<{ info: RequestErrorInfo; retry: () => void } | null>(null)
 
   // From a unit: its plan gives group, subject and unit.
   useEffect(() => {
@@ -202,11 +205,28 @@ function NewClassForm() {
     ...(focus.trim() === "" ? ["el tema"] : []),
   ]
 
-  async function onSubmit(event: FormEvent) {
-    event.preventDefault()
-    if (!canSubmit || targetGroupId === null) return
+  /** Sends the request; «Probar de nuevo» repeats exactly this one. What was written stays in the form. */
+  async function send(groupId: number, request: ClassRequestParameters, journeyId: string) {
     setSubmitting(true)
     setError(null)
+    setRequestError(null)
+    try {
+      const proposal = await requestClassProposal(groupId, request, journeyId)
+      navigate(proposalPath(proposal.id))
+    } catch (err) {
+      const info = describeRequestError(err)
+      if (canRetry(info.kind)) {
+        setRequestError({ info, retry: () => void send(groupId, request, journeyId) })
+      } else {
+        setError(requestErrorMessage(err))
+      }
+      setSubmitting(false)
+    }
+  }
+
+  function onSubmit(event: FormEvent) {
+    event.preventDefault()
+    if (!canSubmit || targetGroupId === null) return
 
     // With a unit the subject comes from its plan (the server takes one or
     // the other, never both); without one, the subject chosen directly.
@@ -222,13 +242,7 @@ function NewClassForm() {
       ...(requirements.trim() ? { requirements: requirements.trim() } : {}),
     }
 
-    try {
-      const proposal = await requestClassProposal(targetGroupId, request, newJourneyId())
-      navigate(proposalPath(proposal.id))
-    } catch (err) {
-      setError(requestErrorMessage(err))
-      setSubmitting(false)
-    }
+    void send(targetGroupId, request, newJourneyId())
   }
 
   if (loadError) return <p className="text-sm text-destructive">{loadError}</p>
@@ -441,6 +455,17 @@ function NewClassForm() {
             </p>
           )}
           {error && <p className="text-destructive">{error}</p>}
+          {requestError && (
+            <RequestErrorNotice
+              error={requestError.info}
+              message={
+                requestError.info.kind === "server"
+                  ? "La IA no está respondiendo en este momento. Lo que escribiste sigue acá. Probá de nuevo; si sigue sin responder, esperá unos minutos."
+                  : undefined
+              }
+              onRetry={requestError.retry}
+            />
+          )}
           <div>
             <Button type="submit" disabled={!canSubmit}>
               <Sparkles aria-hidden="true" />

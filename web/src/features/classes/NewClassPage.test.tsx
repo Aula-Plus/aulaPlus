@@ -279,9 +279,34 @@ describe("NewClassPage", () => {
     expect(screen.getByText("Cerrada · Todo")).toBeInTheDocument()
   })
 
-  it("shows a clear message when the server rejects the request", async () => {
+  it("offers «Probar de nuevo» when the AI does not answer, resending the same request and keeping what was written", async () => {
     vi.spyOn(annualPlansApi, "fetchAnnualPlan").mockResolvedValue(plan)
     const error = Object.assign(new Error("x"), { isAxiosError: true, response: { status: 503 } })
+    const request = vi.spyOn(classesApi, "requestClassProposal").mockRejectedValueOnce(error).mockResolvedValueOnce(created)
+    const user = userEvent.setup()
+
+    renderAt("/nueva-clase?programa=7&unidad=11")
+    await user.type(await screen.findByLabelText("Tema"), "Fracciones")
+    await user.click(screen.getByRole("button", { name: /Generar con la IA/ }))
+
+    expect(
+      await screen.findByText(
+        "La IA no está respondiendo en este momento. Lo que escribiste sigue acá. Probá de nuevo; si sigue sin responder, esperá unos minutos.",
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Si sigue pasando, avisanos" })).toBeInTheDocument()
+    expect(screen.getByLabelText("Tema")).toHaveValue("Fracciones")
+
+    await user.click(screen.getByRole("button", { name: "Probar de nuevo" }))
+
+    expect(await screen.findByText("Pantalla de propuesta")).toBeInTheDocument()
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(request.mock.calls[1]).toEqual(request.mock.calls[0])
+  })
+
+  it("says to try again later on a 429 without blaming the school", async () => {
+    vi.spyOn(annualPlansApi, "fetchAnnualPlan").mockResolvedValue(plan)
+    const error = Object.assign(new Error("x"), { isAxiosError: true, response: { status: 429 } })
     vi.spyOn(classesApi, "requestClassProposal").mockRejectedValue(error)
     const user = userEvent.setup()
 
@@ -289,6 +314,8 @@ describe("NewClassPage", () => {
     await user.type(await screen.findByLabelText("Tema"), "Fracciones")
     await user.click(screen.getByRole("button", { name: /Generar con la IA/ }))
 
-    await waitFor(() => expect(screen.getByText("La IA no está disponible en este momento.")).toBeInTheDocument())
+    expect(await screen.findByText(/Probá de nuevo en un rato/)).toBeInTheDocument()
+    expect(screen.queryByText(/colegio/)).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Probar de nuevo" })).not.toBeInTheDocument()
   })
 })
