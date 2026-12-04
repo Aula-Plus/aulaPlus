@@ -154,7 +154,7 @@ describe("StudentTrackingPage", () => {
     // PA-124: from the student, the next classes and assessments of their group.
     expect(screen.getByRole("link", { name: /Próximas clases y evaluaciones de 3° A/ })).toHaveAttribute(
       "href",
-      "/clases/1/proximas",
+      "/clases/1/seguimiento?solapa=programa",
     )
 
     await userEvent.click(screen.getByRole("button", { name: /resolver/i }))

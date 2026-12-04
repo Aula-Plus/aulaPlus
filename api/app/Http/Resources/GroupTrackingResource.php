@@ -19,7 +19,9 @@ use Illuminate\Http\Resources\Json\JsonResource;
  *     {"id": ..., "full_name": ..., "open_alerts_count": N,
  *      "has_active_accommodations": bool}
  *
- * `has_active_accommodations` goes to psychopedagogue/director only: for a
+ * `has_support` (PA-141: an accommodation in force, a PTP in force or a
+ * therapeutic companion — the dot of the «Alumnos» tab) follows the same
+ * rule as `has_active_accommodations`, which goes to psychopedagogue/director only: for a
  * teacher a yes/no per name is a roster of who has accommodations ("agregado
  * por tipo, nunca nómina", pantallas 02 y 03), so the key is omitted for them
  * and they read the aggregate table (GET /groups/{group}/accommodations-summary).
@@ -58,7 +60,10 @@ class GroupTrackingResource extends JsonResource
                 'id' => $summary['id'],
                 'full_name' => $summary['full_name'],
                 'open_alerts_count' => $summary['open_alerts_count'],
-            ] + ($schoolWide ? ['has_active_accommodations' => $summary['has_active_accommodations']] : []))->values(),
+            ] + ($schoolWide ? [
+                'has_active_accommodations' => $summary['has_active_accommodations'],
+                'has_support' => $summary['has_support'],
+            ] : []))->values(),
             'trend' => [
                 'period_days' => $this->resource['period_days'],
                 'comments_count' => $this->when(
