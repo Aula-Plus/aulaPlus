@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { Link, useParams } from "react-router-dom"
-import { Plus, Sparkles, Trash2 } from "lucide-react"
+import { PanelRightOpen, Plus, Sparkles, Trash2 } from "lucide-react"
 
 import { PageHeader } from "@/components/ui/page-header"
 import { SectionCard } from "@/components/ui/section-card"
@@ -31,6 +31,7 @@ import {
   deleteObjective,
   deleteUnit,
   fetchAnnualPlan,
+  fetchAnnualPlanAccommodations,
   fetchClosableClasses,
   objectiveStatusLabels,
   unitStatusLabels,
@@ -58,6 +59,9 @@ import {
   unitSummary,
 } from "./timeline"
 import { newClassPath } from "@/features/classes/classesApi"
+import { GroupResourcesCard } from "@/features/resources/GroupResourcesCard"
+import { AtHandPanel } from "./AtHandPanel"
+import { useGroupAccommodations } from "./useGroupAccommodations"
 
 type Tab = "schedule" | "units" | "coverage" | "relations"
 
@@ -102,6 +106,9 @@ export function AnnualPlanPage() {
   const [tab, setTab] = useState<Tab>("schedule")
   const [addingUnit, setAddingUnit] = useState(false)
   const [openUnit, setOpenUnit] = useState<OpenUnit | null>(null)
+  const [panelOpen, setPanelOpen] = useState(false)
+  const loadAccommodations = useCallback(() => fetchAnnualPlanAccommodations(planId), [planId])
+  const { accommodations, failed: accommodationsFailed } = useGroupAccommodations(loadAccommodations)
 
   /** «Tocar una unidad la abre» (P12-CRO-03), also used by the no-objectives link. */
   const showUnit = useCallback((unitId: number, focusObjective = false) => {
@@ -150,6 +157,9 @@ export function AnnualPlanPage() {
             Nueva unidad
           </Button>
         )}
+        <Button variant="outline" onClick={() => setPanelOpen(true)} aria-expanded={panelOpen}>
+          <PanelRightOpen aria-hidden="true" />A mano
+        </Button>
       </PageHeader>
 
       <div className="flex flex-wrap gap-2 text-sm">
@@ -188,6 +198,23 @@ export function AnnualPlanPage() {
       )}
       {tab === "coverage" && <CoverageTab plan={plan} />}
       {tab === "relations" && <RelationsTab />}
+
+      {panelOpen && (
+        // PA-118 (ClickUp 1dfd3mc4bg8): the same «A mano» as the Unidad,
+        // with the group's accommodations by type and its resources.
+        <AtHandPanel
+          accommodations={accommodations}
+          failed={accommodationsFailed}
+          intro={
+            plan.can_edit
+              ? "El contexto del grupo para planificar el año, sin salir de la pantalla."
+              : "El contexto del grupo, para leer."
+          }
+          onClose={() => setPanelOpen(false)}
+        >
+          {plan.group.id !== null && <GroupResourcesCard groupId={plan.group.id} />}
+        </AtHandPanel>
+      )}
     </div>
   )
 }
@@ -520,7 +547,9 @@ function UnitRow({
     <>
       <TableRow>
         <TableCell className="font-medium">
-          Unidad {unit.position} — {unit.name}
+          <Link to={`/unidades/${unit.id}`} className="text-primary underline-offset-2 hover:underline">
+            Unidad {unit.position} — {unit.name}
+          </Link>
         </TableCell>
         <TableCell>
           {formatShortDate(unit.start_date)} – {formatShortDate(unit.end_date)}

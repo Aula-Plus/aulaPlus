@@ -17,6 +17,7 @@ use App\Models\Unit;
 use App\Models\User;
 use App\Services\AIInstructions\SchoolAIInstructions;
 use App\Services\CurricularStructure\CurricularOfferings;
+use App\Support\StudentNameMatcher;
 use Closure;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
@@ -60,7 +61,7 @@ class BuildProposalContext
             // «Lo que recibe la IA» (ClickUp 86e3jpzdr): the group's confirmed
             // accommodations as pedagogical actions with their subjects.
             'accommodation_input' => (new BuildAccommodationInput)($group, $inScope),
-            'target_student' => $this->targetStudent($parameters, $inScope),
+            'target_student' => $this->targetStudent($proposal, $parameters, $inScope),
             'reference_example' => $this->referenceExample($proposal),
         ];
 
@@ -88,10 +89,18 @@ class BuildProposalContext
         }
 
         if ($proposal->type === AIProposalType::ClassSession) {
-            $unit = isset($parameters['unit_id']) ? Unit::query()->find($parameters['unit_id']) : null;
-            $context['unit'] = $this->classUnit($unit, $parameters);
-            // Screens 14–15 start without a planner (Q3): the prepared place.
-            $context['unit_planner'] = (new BuildUnitPlannerInput)($unit);
+            // Units carry no school_id of their own: they are reached only
+            // through an annual plan of this group (SchoolScope on the plan),
+            // on top of the request's validation (defence in depth).
+            $unit = isset($parameters['unit_id'])
+                ? Unit::query()
+                    ->whereHas('annualPlan', fn ($plan) => $plan->where('group_id', $group->id))
+                    ->find($parameters['unit_id'])
+                : null;
+            $context['unit'] = $this->classUnit($unit, $parameters, StudentNameMatcher::forGroup($group));
+            // What the teacher wrote in the unit's planner (screen 13), with
+            // only the resources the requester may see.
+            $context['unit_planner'] = app(BuildUnitPlannerInput::class)($unit, $proposal->requestedBy);
         }
 
         return $context;
@@ -105,7 +114,7 @@ class BuildProposalContext
      * @param  array<string, mixed>  $parameters
      * @return array<string, mixed>|null
      */
-    protected function classUnit(?Unit $unit, array $parameters): ?array
+    protected function classUnit(?Unit $unit, array $parameters, StudentNameMatcher $names): ?array
     {
         if ($unit === null) {
             return null;
@@ -114,7 +123,9 @@ class BuildProposalContext
         $chosen = array_map('intval', (array) ($parameters['unit_objective_ids'] ?? []));
 
         return [
-            'name' => $unit->name,
+            // Free text typed by the teacher: student names are replaced by
+            // «…» before it leaves for the AI (CLAUDE.md rule 11).
+            'name' => $names->redact((string) $unit->name),
             'position' => $unit->position,
             'start_date' => $unit->start_date?->toDateString(),
             'end_date' => $unit->end_date?->toDateString(),
@@ -122,6 +133,7 @@ class BuildProposalContext
                 ->whereKey($chosen)
                 ->orderBy('position')
                 ->pluck('description')
+                ->map(fn ($description): string => $names->redact((string) $description))
                 ->all(),
         ];
     }
@@ -419,15 +431,18 @@ class BuildProposalContext
      * @param  Closure(HasMany<Accommodation, Student>): void  $inScope
      * @return array<string, mixed>|null
      */
-    protected function targetStudent(array $parameters, Closure $inScope): ?array
+    protected function targetStudent(AIProposal $proposal, array $parameters, Closure $inScope): ?array
     {
         $studentId = $parameters['student_id'] ?? null;
 
-        if ($studentId === null) {
+        // Only an individualised annual plan targets one student, and only a
+        // student of the proposal's own group (defence in depth over the
+        // request's validation).
+        if ($studentId === null || $proposal->type !== AIProposalType::AnnualPlan) {
             return null;
         }
 
-        $student = Student::query()
+        $student = $proposal->group->students()
             ->with(['accommodations' => $inScope])
             ->find($studentId);
 
@@ -435,14 +450,20 @@ class BuildProposalContext
             return null;
         }
 
+        // Free text typed by staff: every string of both profiles (nested
+        // arrays included) and each focus_area keeps arriving, with student
+        // names replaced by «…» in the strict mode (CLAUDE.md rule 11; Tiago,
+        // ClickUp 1dfd3mc6fy9). The proposal is never blocked for it.
+        $names = StudentNameMatcher::forGroup($proposal->group);
+
         return [
             'ref' => 'Student #1',
             'has_therapeutic_companion' => $student->has_therapeutic_companion,
-            'learning_profile' => $student->learning_profile,
-            'individual_profile' => $student->individual_profile,
+            'learning_profile' => $names->redactAll($student->learning_profile),
+            'individual_profile' => $names->redactAll($student->individual_profile),
             'active_accommodations' => $student->accommodations
                 ->map(fn ($accommodation): array => [
-                    'focus_area' => $accommodation->focus_area,
+                    'focus_area' => $names->redactAll($accommodation->focus_area),
                     'type' => $accommodation->type,
                 ])
                 ->values()
@@ -465,8 +486,12 @@ class BuildProposalContext
             return null;
         }
 
-        // Tenant scope keeps this within the same school; no cross-tenant read.
-        $reference = AIProposal::query()->find($referenceId);
+        // Only an earlier proposal of the same requester and group (on top of
+        // the tenant scope and the request's validation).
+        $reference = AIProposal::query()
+            ->where('group_id', $proposal->group_id)
+            ->where('requested_by_id', $proposal->requested_by_id)
+            ->find($referenceId);
 
         if ($reference === null || $reference->raw_response === null) {
             return null;

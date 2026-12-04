@@ -53,6 +53,32 @@ return [
         'model' => env('ANTHROPIC_MODEL'),
     ],
 
+    // Which AI provider the AI jobs call: 'anthropic' (direct) or 'bedrock'
+    // (Claude on Amazon Bedrock, EU). Any other value disables AI.
+    'ai' => [
+        'provider' => env('AI_PROVIDER', 'anthropic'),
+        // Not a budget: the API requires max_tokens, so the jobs send the
+        // model's own output ceiling (128K on Sonnet 5.5 and Haiku 5.5) and
+        // usage is measured in ai_usage_records instead (decision 30/11/2026).
+        'max_output_tokens' => (int) env('AI_MAX_OUTPUT_TOKENS', 128000),
+        // USD per million tokens, Bedrock EU, keyed by a substring of the
+        // model id. Only applied to Bedrock calls (App\Services\AI\AiPricing).
+        'prices' => [
+            'sonnet-5-5' => ['input' => 2.20, 'output' => 11.00],
+            'haiku-5-5' => ['input' => 0.11, 'output' => 0.55],
+        ],
+    ],
+
+    'bedrock' => [
+        // How requests are authenticated: 'api_key' (bearer Bedrock API key,
+        // local development) or 'iam' (SigV4 with the environment's AWS
+        // credentials — the ECS task role in production, no stored key).
+        'auth' => env('BEDROCK_AUTH', 'api_key'),
+        'api_key' => env('BEDROCK_API_KEY'),
+        'region' => env('BEDROCK_REGION', 'eu-west-1'),
+        'model' => env('BEDROCK_MODEL'),
+    ],
+
     // Global brake for the AI reading of student reports (ClickUp 86e3jujgx):
     // when false no school can use it, whatever its own switch says (e.g. the
     // provider is failing or anonymization has a bug).

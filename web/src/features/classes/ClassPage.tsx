@@ -9,6 +9,9 @@ import { formatDateTime, formatShortDate } from "@/lib/utils"
 import type { ObjectiveCoverage } from "@/features/annual-plans/annualPlansApi"
 import { FollowButton } from "@/features/calendar/FollowButton"
 import { groupUpcomingPath } from "@/features/groups/upcomingApi"
+import { useAuth } from "@/features/auth/AuthContext"
+import { MY_CLASSES_PATH } from "@/features/my-work/myWorkApi"
+import { canListOwnWork } from "@/lib/permissions"
 import { WhyBlock } from "./WhyBlock"
 import {
   classSectionLabels,
@@ -29,6 +32,7 @@ import {
  */
 export function ClassPage() {
   const { id } = useParams()
+  const { user } = useAuth()
   const classId = Number(id)
   const [detail, setDetail] = useState<ClassDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -60,11 +64,20 @@ export function ClassPage() {
     .filter(Boolean)
     .join(" · ")
 
+  const back = canListOwnWork(user)
+    ? { to: MY_CLASSES_PATH, label: "Mis clases" }
+    : detail.group
+      ? { to: groupUpcomingPath(detail.group.id), label: "Clases y evaluaciones del grupo" }
+      : { to: "/clases", label: "Volver a grupos" }
+
   return (
     <div className="grid gap-6">
       <PageHeader
-        backTo={detail.group ? groupUpcomingPath(detail.group.id) : "/clases"}
-        backLabel={detail.group ? "Clases y evaluaciones del grupo" : "Volver a grupos"}
+        // «Volver» (ClickUp 1dfd3mc6fjv): a teacher goes back to «Mis
+        // clases», never to «Nueva clase»; Psicopedagogía and Dirección to the
+        // group's classes and assessments until their own list exists.
+        backTo={back.to}
+        backLabel={back.label}
         title={detail.title}
         description={meta}
       >

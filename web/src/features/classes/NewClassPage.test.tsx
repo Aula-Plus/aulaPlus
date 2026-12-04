@@ -115,16 +115,20 @@ describe("NewClassPage", () => {
     renderAt("/nueva-clase")
 
     const groupSelect = await screen.findByLabelText("Grupo")
-    await user.type(screen.getByLabelText("Tema"), "Fracciones")
     const generate = screen.getByRole("button", { name: /Generar con la IA/ })
+    expect(screen.getByText("Para generar falta indicar el grupo, la materia y el tema.")).toBeInTheDocument()
+    await user.type(screen.getByLabelText("Tema"), "Fracciones")
     expect(generate).toBeDisabled()
+    expect(screen.getByText("Para generar falta indicar el grupo y la materia.")).toBeInTheDocument()
 
     await user.selectOptions(groupSelect, "1")
     const subjects = within(screen.getByLabelText("Materia")).getAllByRole("option").map((o) => o.textContent)
     expect(subjects).toEqual(["Elegí…", "Matemática", "Física"])
     expect(generate).toBeDisabled()
+    expect(screen.getByText("Para generar falta indicar la materia.")).toBeInTheDocument()
 
     await user.selectOptions(screen.getByLabelText("Materia"), "2")
+    expect(screen.queryByText(/Para generar falta indicar/)).not.toBeInTheDocument()
     expect(screen.getByText(/clase libre/i, { selector: "p" })).toBeInTheDocument()
     await user.click(generate)
 

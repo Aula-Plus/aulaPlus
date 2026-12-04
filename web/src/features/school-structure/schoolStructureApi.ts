@@ -1,7 +1,23 @@
 import { api } from "@/lib/api"
 
-/** Which set of unit-planner fields a framework brings (`App\Enums\PlannerFamily`). */
-export type PlannerFamily = "common" | "anep" | "ib_myp" | "ib_pyp" | "cambridge" | "igcse" | "ib_dp"
+/**
+ * Which set of unit-planner fields a framework brings (`App\Enums\PlannerFamily`).
+ * A framework says `anep`; its fields are configured in `anep_primary` (1° a 6°)
+ * and `anep_secondary` (7°CB a 3°EMS), and a unit uses the one of its group's level.
+ */
+export type PlannerFamily =
+  | "common"
+  | "anep"
+  | "anep_primary"
+  | "anep_secondary"
+  | "ib_myp"
+  | "ib_pyp"
+  | "cambridge"
+  | "igcse"
+  | "ib_dp"
+
+/** The families the «Planificadores» screen configures (every one but the framework-level `anep`). */
+export type PlannerSettingsFamily = Exclude<PlannerFamily, "anep">
 
 export type PlannerFieldType =
   | "short_text"
@@ -38,7 +54,7 @@ export interface PlannerField {
   /** Catalog definition id (source "catalog") or the school field id (source "school"). */
   id: number
   source: "catalog" | "school"
-  family: PlannerFamily | null
+  family: PlannerSettingsFamily | null
   key: string
   official_name: string | null
   school_name: string | null
@@ -53,7 +69,7 @@ export interface PlannerField {
 }
 
 export interface PlannerFamilySettings {
-  family: PlannerFamily
+  family: PlannerSettingsFamily
   fields: PlannerField[]
   custom_fields: PlannerField[]
 }
@@ -64,7 +80,7 @@ export interface CustomFieldInput {
   purpose: PlannerFieldPurpose
   type: Exclude<PlannerFieldType, "automatic">
   /** null = every framework (shown under «Base común»). */
-  family: Exclude<PlannerFamily, "common"> | null
+  family: Exclude<PlannerSettingsFamily, "common"> | null
   options?: string[]
   required_by_school: boolean
 }

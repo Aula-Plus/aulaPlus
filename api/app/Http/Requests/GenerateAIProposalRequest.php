@@ -13,6 +13,7 @@ use App\Models\UnitObjective;
 use App\Services\CurricularStructure\CurricularOfferings;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Arr;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Enum;
 use Illuminate\Validation\Validator;
@@ -57,9 +58,15 @@ class GenerateAIProposalRequest extends FormRequest
             // The creation journey this request belongs to (ClickUp
             // 86e3qkxtc). Retries and change requests reuse the same id.
             'journey_id' => ['nullable', 'uuid'],
+            // An earlier proposal of the same requester and group: its draft
+            // goes to the AI as an example or as the base to regenerate from.
             'parameters.reference_proposal_id' => [
                 'nullable',
-                Rule::exists('ai_proposals', 'id')->where('school_id', $this->user()->school_id),
+                'integer',
+                Rule::exists('ai_proposals', 'id')
+                    ->where('school_id', $this->user()->school_id)
+                    ->where('group_id', $this->group()->id)
+                    ->where('requested_by_id', $this->user()->id),
             ],
         ], $this->parameterRules());
     }
@@ -90,6 +97,8 @@ class GenerateAIProposalRequest extends FormRequest
                 ],
                 'parameters.focus' => ['required', 'string'],
                 'parameters.target_sessions' => ['nullable', 'integer'],
+                // Only an individualised annual plan targets one student.
+                'parameters.student_id' => ['prohibited'],
                 'parameters.duration_weeks' => ['nullable', 'integer'],
             ],
             // A proposal can't be requested without a subject (ClickUp
@@ -118,6 +127,7 @@ class GenerateAIProposalRequest extends FormRequest
                 ],
                 // «Tema» of screen 14.
                 'parameters.focus' => ['required', 'string', 'max:300'],
+                'parameters.student_id' => ['prohibited'],
                 // «Qué querés que logren»: the teacher's own objectives.
                 'parameters.objectives' => ['nullable', 'string', 'max:2000'],
                 // Objectives of the unit chosen to work in this class.
@@ -147,6 +157,7 @@ class GenerateAIProposalRequest extends FormRequest
                     $this->assignedSubjectInGroup(),
                 ],
                 'parameters.duration_minutes' => ['nullable', 'integer'],
+                'parameters.student_id' => ['prohibited'],
             ],
             default => [],
         };
@@ -294,6 +305,24 @@ class GenerateAIProposalRequest extends FormRequest
                 $fail('The selected unit does not belong to this group.');
             }
         };
+    }
+
+    /**
+     * The validated parameters, and only those: a key without a rule for
+     * this type is dropped, so nothing unvalidated is stored or reaches the
+     * AI (the job copies the stored parameters into the prompt).
+     *
+     * @return array<string, mixed>
+     */
+    public function parameters(): array
+    {
+        $allowed = collect(array_keys($this->rules()))
+            ->filter(fn (string $rule) => str_starts_with($rule, 'parameters.'))
+            ->map(fn (string $rule) => explode('.', $rule)[1])
+            ->unique()
+            ->all();
+
+        return Arr::only((array) $this->validated('parameters', []), $allowed);
     }
 
     protected function group(): Group

@@ -4,11 +4,13 @@ use App\Enums\AIProposalStatus;
 use App\Enums\AIProposalType;
 use App\Jobs\GenerateAIProposalJob;
 use App\Models\AIProposal;
+use App\Models\AiUsageRecord;
 use App\Models\Group;
 use App\Models\School;
 use App\Models\User;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
 
 function pendingProposal(AIProposalType $type = AIProposalType::Unit, array $parameters = ['focus' => 'x']): AIProposal
 {
@@ -192,4 +194,100 @@ it('marks the proposal errored without calling the API when the provider is not 
     expect($proposal->status)->toBe(AIProposalStatus::Error)
         ->and($proposal->error_message)->toBe('The AI provider is not configured.');
     Http::assertNothingSent();
+});
+
+it('generates through bedrock when bedrock is the provider', function () use ($validUnit) {
+    config([
+        'services.ai.provider' => 'bedrock',
+        'services.bedrock.api_key' => 'bedrock-test-key',
+        'services.bedrock.region' => 'eu-west-1',
+        'services.bedrock.model' => 'eu.anthropic.claude-haiku-5-5',
+    ]);
+    Http::fake(['bedrock-runtime.eu-west-1.amazonaws.com/*' => Http::response(anthropicText(json_encode($validUnit)), 200)]);
+    $proposal = pendingProposal();
+
+    GenerateAIProposalJob::dispatchSync($proposal);
+
+    expect($proposal->refresh()->status)->toBe(AIProposalStatus::Completed);
+    Http::assertNotSent(fn ($request) => str_contains($request->url(), 'api.anthropic.com'));
+});
+
+it('generates when the bedrock reply starts with a thinking block', function () use ($validUnit) {
+    config([
+        'services.ai.provider' => 'bedrock',
+        'services.bedrock.api_key' => 'bedrock-test-key',
+        'services.bedrock.region' => 'eu-west-1',
+        'services.bedrock.model' => 'eu.anthropic.claude-sonnet-5-5',
+    ]);
+    Http::fake(['bedrock-runtime.eu-west-1.amazonaws.com/*' => Http::response([
+        'content' => [
+            ['type' => 'thinking', 'thinking' => '', 'signature' => 'sig'],
+            ['type' => 'text', 'text' => json_encode($validUnit)],
+        ],
+        'stop_reason' => 'end_turn',
+    ], 200)]);
+    $proposal = pendingProposal();
+
+    GenerateAIProposalJob::dispatchSync($proposal);
+
+    expect($proposal->refresh()->status)->toBe(AIProposalStatus::Completed);
+});
+
+it('does not complete a proposal whose reply was cut at max_tokens', function () use ($validUnit) {
+    Http::fake(['api.anthropic.com/*' => Http::response([
+        ...anthropicText(json_encode($validUnit)),
+        'stop_reason' => 'max_tokens',
+    ], 200)]);
+    $proposal = pendingProposal();
+
+    GenerateAIProposalJob::dispatchSync($proposal);
+
+    expect($proposal->refresh()->status)->not->toBe(AIProposalStatus::Completed);
+});
+
+it('leaves a usage record for the proposal', function () use ($validUnit) {
+    Http::fake(['api.anthropic.com/*' => Http::response([
+        ...anthropicText(json_encode($validUnit)),
+        'usage' => ['input_tokens' => 900, 'output_tokens' => 200],
+    ], 200)]);
+    $proposal = pendingProposal();
+
+    GenerateAIProposalJob::dispatchSync($proposal);
+
+    $records = AiUsageRecord::withoutGlobalScopes()->get();
+    expect($records)->toHaveCount(1)
+        ->and($records->first()->subject_id)->toBe($proposal->id)
+        ->and($records->first()->school_id)->toBe($proposal->school_id)
+        ->and($records->first()->feature)->toBe('proposal.unit')
+        ->and($records->first()->input_tokens)->toBe(900);
+});
+
+it('completes the proposal when the usage record cannot be written', function () use ($validUnit) {
+    Schema::drop('ai_usage_records');
+    Http::fake(['api.anthropic.com/*' => Http::response(anthropicText(json_encode($validUnit)), 200)]);
+    $proposal = pendingProposal();
+
+    GenerateAIProposalJob::dispatchSync($proposal);
+
+    expect($proposal->refresh()->status)->toBe(AIProposalStatus::Completed);
+    Http::assertSentCount(1);
+});
+
+it('asks for the model output ceiling, not a fixed budget', function () use ($validUnit) {
+    Http::fake(['api.anthropic.com/*' => Http::response(anthropicText(json_encode($validUnit)), 200)]);
+
+    GenerateAIProposalJob::dispatchSync(pendingProposal());
+
+    Http::assertSent(fn ($request) => $request['max_tokens'] === 128000);
+});
+
+it('fits every HTTP attempt in the job timeout, below the queue retry_after', function () {
+    $job = new GenerateAIProposalJob(new AIProposal);
+    $constant = fn (string $name) => (new ReflectionClassConstant(GenerateAIProposalJob::class, $name))->getValue();
+    $attempts = $constant('MAX_HTTP_ATTEMPTS');
+    $budget = $attempts * $constant('HTTP_TIMEOUT_SECONDS') + intdiv(($attempts - 1) * $constant('RETRY_BACKOFF_MS'), 1000) + 1;
+
+    expect($budget)->toBeLessThan($job->timeout)
+        ->and($job->timeout)->toBeLessThan(config('queue.connections.database.retry_after'))
+        ->and($job->timeout)->toBeLessThan(config('queue.connections.redis.retry_after'));
 });

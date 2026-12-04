@@ -61,7 +61,7 @@ function assessment(): Assessment {
   }
 }
 
-function renderPage({ role = "teacher" as Role } = {}) {
+function renderPage({ role = "teacher" as Role, entry = "/clases/1/evaluaciones" } = {}) {
   const value: AuthContextValue = {
     // The authed user is id 1; whether they "own" the group is decided by the
     // teachers list in the mocked group tracking response, not here.
@@ -73,7 +73,7 @@ function renderPage({ role = "teacher" as Role } = {}) {
 
   return render(
     <AuthContext value={value}>
-      <MemoryRouter initialEntries={["/clases/1/evaluaciones"]}>
+      <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/clases/:id/evaluaciones" element={<AssessmentsPage />} />
         </Routes>
@@ -102,6 +102,22 @@ describe("AssessmentsPage", () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it("goes back to «Mis evaluaciones» when opened from there, else to the group profile (ClickUp 1dfd3mc6fjv)", async () => {
+    vi.spyOn(trackingApi, "fetchGroupTracking").mockResolvedValue(groupTracking([1]))
+    vi.spyOn(assessmentsApi, "fetchAssessments").mockResolvedValue([])
+    vi.spyOn(subjectsApi, "fetchGroupAssignments").mockResolvedValue(assignments())
+
+    const { unmount } = renderPage({ entry: "/clases/1/evaluaciones?desde=mis-evaluaciones" })
+    expect(await screen.findByRole("link", { name: /Mis evaluaciones/ })).toHaveAttribute("href", "/mis-evaluaciones")
+    unmount()
+
+    renderPage()
+    expect(await screen.findByRole("link", { name: /Volver al perfil del grupo/ })).toHaveAttribute(
+      "href",
+      "/clases/1/seguimiento",
+    )
   })
 
   it("reports form_opened and filling_started once per journey and links the save to it", async () => {

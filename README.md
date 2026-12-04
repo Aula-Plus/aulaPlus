@@ -107,9 +107,15 @@ and `FRONTEND_URL` (which drives CORS) must include the SPA origin. The provided
 - **API:** `pint --test` + Pest
 - **Web:** oxlint + typecheck + Vitest + build
 
-## Deployment (later)
+## Deployment
 
-- Frontend: Vercel/Netlify (static Vite build).
-- Backend: Railway/Render (Docker) or Laravel Cloud.
-- Database: managed PostgreSQL (Railway/Render/Neon) — configured via env vars,
-  never hardcoded.
+Production runs in AWS `eu-west-1` (Ireland) so personal data stays in the EU
+(URCDP-adequate destination). Infrastructure is Terraform in `infra/`
+(see `infra/README.md`); the design is in
+`docs/superpowers/specs/2026-12-01-aws-eu-deployment-design.md`.
+
+- `app.aulaplus.com.uy` — SPA on CloudFront + private S3 (static files only).
+- `api.aulaplus.com.uy` — Laravel on ECS Fargate behind an ALB, RDS PostgreSQL,
+  private S3, SES, Bedrock (EU inference profiles).
+- Every push to `main` that passes CI deploys through
+  `.github/workflows/deploy.yml` (GitHub OIDC, no stored AWS keys).

@@ -122,7 +122,12 @@ it('never sends a teacher the origin, validator, review date or clinical detail 
 
     $response->assertJsonMissingPath('data.accommodations');
     foreach ($response->json('data.support_chips.accommodations') as $chip) {
-        expect(array_keys($chip))->toEqualCanonicalizing(['id', 'label', 'starts_on', 'subjects', 'assessment_types']);
+        // `barriers`: the linked active barriers as {id, label}, the same ones
+        // the teacher gets in support_chips.barriers (ClickUp 1dfd3mc4bgc).
+        expect(array_keys($chip))->toEqualCanonicalizing(['id', 'label', 'starts_on', 'subjects', 'assessment_types', 'barriers']);
+        foreach ($chip['barriers'] as $barrier) {
+            expect(array_keys($barrier))->toEqualCanonicalizing(['id', 'label']);
+        }
     }
     expect($response->getContent())->not->toContain('detalle clínico')
         ->not->toContain('created_by_id')
