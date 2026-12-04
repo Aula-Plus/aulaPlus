@@ -20,13 +20,6 @@ use Illuminate\Support\ServiceProvider;
 class AppServiceProvider extends ServiceProvider
 {
     /**
-     * Max AI-assistant generations per school per hour (docs/prompts/
-     * 05-asistente-ia-docente.md §3). Cost control, not a security boundary —
-     * kept here as a constant so it's easy to tune.
-     */
-    public const AI_PROPOSAL_GENERATE_PER_HOUR = 20;
-
-    /**
      * Creation-journey steps reported by the browser (ClickUp 86e3qkxtc): at
      * most two per create form opened, so this is generous for real use and
      * still caps a misbehaving client.
@@ -78,7 +71,7 @@ class AppServiceProvider extends ServiceProvider
         // middleware group via ->throttleApi() in bootstrap/app.php). Stricter
         // endpoint-specific limits (e.g. /login's throttle:login) still apply on
         // top of this, since middleware stacks.
-        RateLimiter::for('api', fn ($request) => Limit::perMinute(60)
+        RateLimiter::for('api', fn ($request) => Limit::perMinute((int) config('limits.api_per_minute'))
             ->by($request->user()?->id ?: $request->ip()));
 
         // Per-IP throttle on the login endpoint (brute-force defence). The max
@@ -92,9 +85,14 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('usage-journey-steps', fn ($request) => Limit::perMinute(self::USAGE_JOURNEY_STEPS_PER_MINUTE)
             ->by($request->user()->id));
 
-        // AI-assistant generation limit: per school (cost control). Applied only
+        // AI-assistant generation limits (config/limits.php): per teacher, to
+        // stop scripts or loops, and per school, as a cost ceiling. Applied only
         // to the generation route, never to poll/apply/discard.
-        RateLimiter::for('ai-proposal-generate', fn ($request) => Limit::perHour(self::AI_PROPOSAL_GENERATE_PER_HOUR)
-            ->by($request->user()->school_id));
+        RateLimiter::for('ai-proposal-generate', fn ($request) => [
+            Limit::perHour((int) config('limits.ai_generate_per_user_per_hour'))
+                ->by('user:'.$request->user()->id),
+            Limit::perHour((int) config('limits.ai_generate_per_school_per_hour'))
+                ->by('school:'.$request->user()->school_id),
+        ]);
     }
 }

@@ -104,6 +104,43 @@ class StudentNameMatcher
     }
 
     /**
+     * {@see redact()} over a whole value: every string inside it, at any
+     * depth of nested arrays (a JSON profile), with the names replaced by
+     * «…». String keys are redacted too, because profiles are free JSON typed
+     * by staff and a name can be written as a key; when two keys end up equal,
+     * the later one gets a numeric suffix so no value is lost. Integer keys,
+     * numbers, booleans and null pass as they are, so the rest of the content
+     * keeps arriving (CLAUDE.md rule 11).
+     */
+    public function redactAll(mixed $value): mixed
+    {
+        if (is_string($value)) {
+            return $this->redact($value);
+        }
+
+        if (! is_array($value)) {
+            return $value;
+        }
+
+        $redacted = [];
+
+        foreach ($value as $key => $item) {
+            if (is_string($key)) {
+                $base = $this->redact($key);
+                $key = $base;
+
+                for ($n = 2; array_key_exists($key, $redacted); $n++) {
+                    $key = "{$base} ({$n})";
+                }
+            }
+
+            $redacted[$key] = $this->redactAll($item);
+        }
+
+        return $redacted;
+    }
+
+    /**
      * Byte ranges of the matched words, in order and without overlaps.
      *
      * @return list<array{0: int, 1: int}>

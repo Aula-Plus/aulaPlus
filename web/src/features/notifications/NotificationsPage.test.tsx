@@ -41,6 +41,12 @@ describe("NotificationsPage", () => {
     renderPage()
 
     expect(screen.getByRole("heading", { name: "Notificaciones" })).toBeInTheDocument()
+    // Screen 22 (Eitán 14/11): what a notice is, and where conversations happen.
+    expect(
+      screen.getByText(
+        "Avisos de Aula+ sobre lo que pasó. Cada uno te lleva a donde podés verlo; las conversaciones sobre un alumno se hacen en su ficha.",
+      ),
+    ).toBeInTheDocument()
     expect(screen.getByRole("heading", { name: "Alertas" })).toBeInTheDocument()
     const item = (await screen.findByText(/ajuste nuevo vigente para Lucía Pereyra/)).closest("li")!
     expect(within(item).getByRole("link", { name: "Ver ajustes en la ficha" })).toHaveAttribute(

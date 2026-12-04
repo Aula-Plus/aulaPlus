@@ -3,11 +3,13 @@ import {
   Bell,
   BellRing,
   BookOpen,
+  BookOpenCheck,
   Building2,
   CalendarRange,
   CalendarDays,
   ChartScatter,
   CalendarCog,
+  ClipboardCheck,
   ClipboardList,
   FolderOpen,
   PackageCheck,
@@ -34,6 +36,7 @@ import {
   canOpenPsychopedagogySpace,
   canEditScreeningTestDesign,
   canGenerateClasses,
+  canListOwnWork,
   canManageGradesVisibility,
   canManageAlertSettings,
   canManageCurricularStructure,
@@ -112,6 +115,14 @@ export function buildNavSections(
         // Screen 14 «Nueva clase» (ClickUp 86e3jujh0): the direct entry, for
         // teachers only — the unit entry is in the Programa anual.
         ...(canGenerateClasses(user) ? [{ to: "/nueva-clase", label: "Nueva clase", icon: Sparkles }] : []),
+        // «Mis clases» and «Mis evaluaciones» (ClickUp 1dfd3mc6fjv): the
+        // teacher's own lists, with filters.
+        ...(canListOwnWork(user)
+          ? [
+              { to: "/mis-clases", label: "Mis clases", icon: BookOpenCheck },
+              { to: "/mis-evaluaciones", label: "Mis evaluaciones", icon: ClipboardCheck },
+            ]
+          : []),
         // Screen 19 «Materiales» (ClickUp 1dfd3mc4bgx): every role; what
         // each sees and may do is decided server-side (MaterialPolicy).
         ...(user ? [{ to: "/materiales", label: "Materiales", icon: FolderOpen }] : []),

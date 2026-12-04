@@ -165,6 +165,16 @@ describe("CalendarPage", () => {
     expect(within(table).getAllByTestId("followed-mark")).toHaveLength(1)
   })
 
+  it.each(["teacher", "psychopedagogue", "director"] as const)("tells %s that the type chips show and hide each type", async (role) => {
+    currentUser = { id: 4, name: "Mariana López", email: "m@e.com", roles: [role] }
+    vi.spyOn(calendarApi, "fetchCalendar").mockResolvedValue([])
+    renderPage()
+
+    const filter = await screen.findByRole("group", { name: "Filtrar por tipo" })
+    expect(filter).toHaveAccessibleDescription("Tocá un tipo para mostrarlo u ocultarlo.")
+    expect(screen.getByText("Tocá un tipo para mostrarlo u ocultarlo.")).toBeVisible()
+  })
+
   it("hides a type from the filter", async () => {
     vi.spyOn(calendarApi, "fetchCalendar").mockResolvedValue([item({}), assessment])
     const user = userEvent.setup()

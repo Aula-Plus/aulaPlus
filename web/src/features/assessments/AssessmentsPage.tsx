@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react"
 import { Controller, useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
-import { useParams } from "react-router-dom"
+import { useParams, useSearchParams } from "react-router-dom"
 import { ChevronDown, ClipboardList } from "lucide-react"
 import { useAuth } from "@/features/auth/AuthContext"
 import { canManageAssessments } from "@/lib/permissions"
@@ -24,6 +24,7 @@ import { useCreationJourney } from "@/features/tracking/creationJourney"
 import * as assessmentsApi from "./assessmentsApi"
 import { AssessmentResultsEditor } from "./AssessmentResultsEditor"
 import { FollowButton } from "@/features/calendar/FollowButton"
+import { FROM_MY_ASSESSMENTS, MY_ASSESSMENTS_PATH } from "@/features/my-work/myWorkApi"
 
 const ASSESSMENT_TYPES = Object.keys(assessmentTypeLabels) as [AssessmentType, ...AssessmentType[]]
 
@@ -58,6 +59,9 @@ function today(): string {
  */
 export function AssessmentsPage() {
   const { id } = useParams<{ id: string }>()
+  // Opened from «Mis evaluaciones» (ClickUp 1dfd3mc6fjv): «volver» goes there.
+  const [searchParams] = useSearchParams()
+  const fromMyAssessments = searchParams.get("desde") === FROM_MY_ASSESSMENTS
   const groupId = Number(id)
   const { user } = useAuth()
 
@@ -174,8 +178,8 @@ export function AssessmentsPage() {
   return (
     <div className="grid gap-6">
       <PageHeader
-        backTo={`/clases/${groupId}/seguimiento`}
-        backLabel="Volver al perfil del grupo"
+        backTo={fromMyAssessments ? MY_ASSESSMENTS_PATH : `/clases/${groupId}/seguimiento`}
+        backLabel={fromMyAssessments ? "Mis evaluaciones" : "Volver al perfil del grupo"}
         title={`Evaluaciones — ${group.name}`}
       />
 

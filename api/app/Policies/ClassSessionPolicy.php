@@ -45,6 +45,16 @@ class ClassSessionPolicy
         return $this->view($user, $classSession);
     }
 
+    /**
+     * «Mis clases» (ClickUp 1dfd3mc6fjv): a teacher's own accumulated classes.
+     * Psicopedagogía and Dirección see them from the group and the student
+     * instead, so they have no such list.
+     */
+    public function listOwn(User $user): bool
+    {
+        return $user->hasRole(Role::Teacher->value);
+    }
+
     public function create(User $user): bool
     {
         return $user->hasRole(Role::Teacher->value);
