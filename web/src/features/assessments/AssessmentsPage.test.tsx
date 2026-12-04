@@ -113,10 +113,18 @@ describe("AssessmentsPage", () => {
     expect(await screen.findByRole("link", { name: /Mis evaluaciones/ })).toHaveAttribute("href", "/mis-evaluaciones")
     unmount()
 
-    renderPage()
+    const { unmount: unmountTeacher } = renderPage()
     expect(await screen.findByRole("link", { name: /Volver al perfil del grupo/ })).toHaveAttribute(
       "href",
       "/clases/1/seguimiento",
+    )
+    unmountTeacher()
+
+    // Delivery 2: Psicopedagogía and Dirección go back to the group's list.
+    renderPage({ role: "psychopedagogue" })
+    expect(await screen.findByRole("link", { name: /Clases y evaluaciones del grupo/ })).toHaveAttribute(
+      "href",
+      "/clases/1/seguimiento?solapa=programa&ver=evaluaciones",
     )
   })
 

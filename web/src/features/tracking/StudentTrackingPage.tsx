@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { EmptyState } from "@/components/ui/empty-state"
 import { groupUpcomingPath } from "@/features/groups/upcomingApi"
+import { WorkListSection } from "@/features/my-work/WorkListSection"
 import { PageHeader } from "@/components/ui/page-header"
 import { SectionCard } from "@/components/ui/section-card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -687,6 +688,10 @@ export function StudentTrackingPage() {
           </SectionCard>
 
 
+          {/* Every class and assessment of the student's groups, with
+              filters, for Psicopedagogía and Dirección (ClickUp 1dfd3mc6fjv,
+              delivery 2). */}
+          {isSchoolWideStaff(user) && <WorkListSection scope={{ kind: "student", id: studentId }} />}
           </>
         )}
 

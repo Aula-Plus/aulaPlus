@@ -536,6 +536,12 @@ Route::middleware('auth:sanctum')->group(function (): void {
         // teacher's accumulated classes and assessments, with filters.
         Route::get('/my-class-sessions', [MyWorkController::class, 'classes']);
         Route::get('/my-assessments', [MyWorkController::class, 'assessments']);
+        // Delivery 2: Psicopedagogía and Dirección see the classes and
+        // assessments of a group (its profile) and of a student (their profile).
+        Route::get('/groups/{group}/work/class-sessions', [MyWorkController::class, 'groupClasses']);
+        Route::get('/groups/{group}/work/assessments', [MyWorkController::class, 'groupAssessments']);
+        Route::get('/students/{student}/work/class-sessions', [MyWorkController::class, 'studentClasses']);
+        Route::get('/students/{student}/work/assessments', [MyWorkController::class, 'studentAssessments']);
         Route::get('/class-sessions/{classSession}', [ClassSessionController::class, 'show'])->whereNumber('classSession');
         Route::post('/class-sessions/{classSession}/close', [ClassSessionController::class, 'close'])
             ->middleware('group.writable')

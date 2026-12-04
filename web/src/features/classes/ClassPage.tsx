@@ -8,9 +8,8 @@ import { Button } from "@/components/ui/button"
 import { formatDateTime, formatShortDate } from "@/lib/utils"
 import type { ObjectiveCoverage } from "@/features/annual-plans/annualPlansApi"
 import { FollowButton } from "@/features/calendar/FollowButton"
-import { groupUpcomingPath } from "@/features/groups/upcomingApi"
 import { useAuth } from "@/features/auth/AuthContext"
-import { MY_CLASSES_PATH } from "@/features/my-work/myWorkApi"
+import { MY_CLASSES_PATH, groupWorkPath } from "@/features/my-work/myWorkApi"
 import { canListOwnWork } from "@/lib/permissions"
 import { WhyBlock } from "./WhyBlock"
 import {
@@ -67,7 +66,7 @@ export function ClassPage() {
   const back = canListOwnWork(user)
     ? { to: MY_CLASSES_PATH, label: "Mis clases" }
     : detail.group
-      ? { to: groupUpcomingPath(detail.group.id), label: "Clases y evaluaciones del grupo" }
+      ? { to: groupWorkPath(detail.group.id), label: "Clases y evaluaciones del grupo" }
       : { to: "/clases", label: "Volver a grupos" }
 
   return (

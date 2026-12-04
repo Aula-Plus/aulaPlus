@@ -14,6 +14,8 @@ import { CommentsPanel } from "./CommentsPanel"
 import { GroupAccommodationsSummary } from "./GroupAccommodationsSummary"
 import { GroupResourcesCard } from "@/features/resources/GroupResourcesCard"
 import { GroupUpcomingSection } from "@/features/groups/GroupUpcomingSection"
+import { WORK_VIEW_ASSESSMENTS } from "@/features/my-work/myWorkApi"
+import { WorkListSection } from "@/features/my-work/WorkListSection"
 import { GroupOpenAlerts } from "./GroupOpenAlerts"
 import { GroupOverdueFollowUps } from "./GroupOverdueFollowUps"
 import { GroupPerformanceChart } from "./GroupPerformanceChart"
@@ -24,8 +26,9 @@ import { cn } from "@/lib/utils"
 type TabKey = "students" | "follow-up" | "comments" | "accommodations" | "program" | "evolution" | "resources"
 
 // Screen 03 of the living document, with the blocks that exist today (ClickUp
-// 1dfd3mc2wwy, Eitán 29/11/2026). «Programa y cobertura» shows only «Próximas
-// clases» until the coverage is built (Eitán 03/12; how the tab is arranged
+// 1dfd3mc2wwy, Eitán 29/11/2026). «Programa y cobertura» shows «Próximas
+// clases» and, for Psicopedagogía and Dirección, every class and assessment of
+// the group with filters (ClickUp 1dfd3mc6fjv) until the coverage is built (Eitán 03/12; how the tab is arranged
 // then is still to be decided). «Cruces» is not built yet, so it is not shown
 // empty. Anything new on this screen goes inside a tab.
 const TABS: { key: TabKey; label: string; param: string }[] = [
@@ -215,7 +218,20 @@ export function GroupTrackingPage() {
 
         {tab === "accommodations" && <GroupAccommodationsSummary groupId={group.id} />}
 
-        {tab === "program" && <GroupUpcomingSection groupId={group.id} />}
+        {tab === "program" && (
+          <>
+            <GroupUpcomingSection groupId={group.id} />
+            {/* Every class and assessment of the group, with filters, for
+                Psicopedagogía and Dirección (ClickUp 1dfd3mc6fjv, delivery 2).
+                A teacher has «Mis clases» and «Mis evaluaciones» instead. */}
+            {isSchoolWideStaff(user) && (
+              <WorkListSection
+                scope={{ kind: "group", id: group.id }}
+                initialKind={searchParams.get("ver") === WORK_VIEW_ASSESSMENTS ? "assessments" : "classes"}
+              />
+            )}
+          </>
+        )}
 
         {tab === "evolution" && <GroupPerformanceChart groupId={group.id} studentCount={tracking.students.length} />}
 
