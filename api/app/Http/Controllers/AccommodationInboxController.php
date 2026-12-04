@@ -11,6 +11,7 @@ use App\Models\AccommodationProposal;
 use App\Models\Student;
 use App\Support\SchoolTime;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Pagination\LengthAwarePaginator;
 
@@ -146,9 +147,9 @@ class AccommodationInboxController extends Controller
             ->select('id', 'school_id', 'full_name')
             ->whereHas('accommodations', $matching)
             ->with([
-                'accommodations' => function ($query) use ($matching): void {
-                    $matching($query);
-                    $query->with($this->rowRelations())->orderBy('id');
+                'accommodations' => function (HasMany $relation) use ($matching): void {
+                    $matching($relation->getQuery());
+                    $relation->with($this->rowRelations())->orderBy('id');
                 },
                 ...$this->groupRelation('groups', $year),
             ])

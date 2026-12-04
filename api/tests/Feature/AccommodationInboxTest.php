@@ -126,6 +126,7 @@ it('shows a teacher\'s proposal to psychopedagogy with who proposed it and what 
     Sanctum::actingAs($teacher);
     $this->postJson("/api/v1/students/{$tobias->id}/accommodations", [
         'type' => 'Consigna de un paso', 'category' => 'access', 'description' => 'Separar la consigna en dos pasos.',
+        'focus_area' => 'matemática', 'review_due_date' => SchoolTime::today()->toDateString(), 'review_recipients' => 'role',
         'observation' => 'En fracciones, pudo resolver cuando recibió un paso por vez.',
     ])->assertCreated();
 
