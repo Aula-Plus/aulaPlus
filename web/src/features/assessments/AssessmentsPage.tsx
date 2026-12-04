@@ -16,6 +16,8 @@ import { Label } from "@/components/ui/label"
 import { SingleSelect } from "@/components/ui/single-select"
 import { Textarea } from "@/components/ui/textarea"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { RequestErrorNotice } from "@/components/ui/request-error-notice"
+import { describeRequestError, type RequestErrorInfo } from "@/lib/requestError"
 import { assessmentTypeLabels } from "@/types"
 import type { Assessment, AssessmentType, Group, GroupTrackingStudent } from "@/types"
 import * as trackingApi from "@/features/tracking/trackingApi"
@@ -71,6 +73,10 @@ export function AssessmentsPage() {
   const [subjects, setSubjects] = useState<{ id: number; name: string }[]>([])
   const [error, setError] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
+  // Kept apart from `error`: a failed delete never replaces the page.
+  const [deleteError, setDeleteError] = useState<{ info: RequestErrorInfo; assessmentId: number } | null>(null)
+  // Bumped on a failed delete so the confirmation closes and the notice shows.
+  const [deleteFailures, setDeleteFailures] = useState(0)
 
   const {
     register,
@@ -157,14 +163,34 @@ export function AssessmentsPage() {
     }
   }
 
+  function removeFromList(assessmentId: number) {
+    setAssessments((current) => current?.filter((candidate) => candidate.id !== assessmentId) ?? current)
+  }
+
   async function onDelete(assessmentId: number) {
-    setError(null)
+    setDeleteError(null)
     try {
       await assessmentsApi.deleteAssessment(assessmentId)
-      await loadAssessments()
-    } catch {
-      setError("No pudimos eliminar la evaluación.")
+      removeFromList(assessmentId)
+    } catch (err) {
+      const info = describeRequestError(err)
+      // Someone else already deleted it: the list just catches up.
+      if (info.kind === "not_found") {
+        removeFromList(assessmentId)
+        return
+      }
+      setDeleteError({ info, assessmentId })
+      setDeleteFailures((count) => count + 1)
     }
+  }
+
+  function deleteErrorMessage(info: RequestErrorInfo): string | undefined {
+    if (info.kind === "forbidden") {
+      return "No tenés permiso para eliminar esta evaluación. Si deberías poder, pedíselo a Dirección."
+    }
+    if (info.kind === "server") return "No pudimos eliminar la evaluación: algo falló de nuestro lado. Probá de nuevo."
+    if (info.kind === "validation" || info.kind === "unknown") return "No pudimos eliminar la evaluación. Probá de nuevo."
+    return undefined
   }
 
   if (error) {
@@ -268,6 +294,13 @@ export function AssessmentsPage() {
       ) : (
         <section className="grid gap-4">
           <h2 className="text-lg font-semibold">Evaluaciones cargadas</h2>
+          {deleteError && (
+            <RequestErrorNotice
+              error={deleteError.info}
+              message={deleteErrorMessage(deleteError.info)}
+              onRetry={() => void onDelete(deleteError.assessmentId)}
+            />
+          )}
           {assessments.map((assessment) => (
             <AssessmentCard
               key={assessment.id}
@@ -275,6 +308,7 @@ export function AssessmentsPage() {
               students={students}
               canManage={canManage}
               onDelete={onDelete}
+              confirmKey={deleteFailures}
             />
           ))}
         </section>
@@ -294,11 +328,14 @@ function AssessmentCard({
   students,
   canManage,
   onDelete,
+  confirmKey,
 }: {
   assessment: Assessment
   students: GroupTrackingStudent[]
   canManage: boolean
   onDelete: (assessmentId: number) => void
+  /** A new value remounts (closes) the confirmation, e.g. after a failed delete. */
+  confirmKey: number
 }) {
   const [open, setOpen] = useState(false)
   const bodyId = `assessment-${assessment.id}-body`
@@ -341,6 +378,7 @@ function AssessmentCard({
             <FollowButton target={{ kind: "assessment", id: assessment.id }} followed={assessment.followed ?? false} />
             {canManage && (
               <ConfirmDialog
+                key={confirmKey}
                 trigger={
                   <Button type="button" variant="destructive" size="sm">
                     Eliminar
