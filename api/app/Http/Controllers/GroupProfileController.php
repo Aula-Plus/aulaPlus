@@ -72,6 +72,7 @@ class GroupProfileController extends Controller
         $studentIds = $students->pluck('id');
 
         $gradeRule = $this->gradeAccess->forGroup($user, $group);
+        $school = School::query()->findOrFail($group->school_id);
 
         return response()->json([
             'results' => $this->timelineResults($group, $gradeRule, $from, $to),
@@ -80,10 +81,13 @@ class GroupProfileController extends Controller
             // levels make the axis (empty outside Primaria).
             'rubric_results' => $this->rubricResults($group, $gradeRule, $from, $to),
             'rubric_scales' => $this->rubric->scalesPayload(
-                School::query()->findOrFail($group->school_id),
+                $school,
                 $this->levelResults($group, $gradeRule)->distinct()->pluck('official_scale_levels.official_scale_id'),
                 collect([$group]),
             ),
+            // PA-094: with the school's numeric grade switched off, the chart
+            // offers no «Nota de 1 a 10» next to the rubric axis (Eitán, 03/12).
+            'numeric_grade_shown' => (bool) $school->show_primary_numeric_grade,
             'marks' => $this->timelineMarks($group, $students, $studentIds, $user, $from, $to),
         ]);
     }

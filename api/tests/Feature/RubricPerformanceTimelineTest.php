@@ -97,6 +97,25 @@ it('sends the number next to the level only as data, when the school shows it', 
         ->assertJsonPath('rubric_scales.0.levels.0.numeric_grade', null);
 });
 
+it('tells both charts whether the school shows the number next to the level', function () {
+    ['school' => $school, 'teacher' => $teacher, 'group' => $group, 'students' => $students] = rubricScenario();
+    $school->update(['show_primary_numeric_grade' => false]);
+    Sanctum::actingAs($teacher);
+
+    // Switched off (PA-094): the chart offers no «Nota de 1 a 10» (Eitán, 03/12).
+    $this->getJson("/api/v1/students/{$students[0]->id}/performance-timeline")->assertOk()
+        ->assertJsonPath('numeric_grade_shown', false);
+    $this->getJson("/api/v1/groups/{$group->id}/performance-timeline")->assertOk()
+        ->assertJsonPath('numeric_grade_shown', false);
+
+    $school->update(['show_primary_numeric_grade' => true]);
+
+    $this->getJson("/api/v1/students/{$students[0]->id}/performance-timeline")->assertOk()
+        ->assertJsonPath('numeric_grade_shown', true);
+    $this->getJson("/api/v1/groups/{$group->id}/performance-timeline")->assertOk()
+        ->assertJsonPath('numeric_grade_shown', true);
+});
+
 it('offers the rubric axis to a Primaria group before any level is loaded', function () {
     ['teacher' => $teacher, 'group' => $group, 'students' => $students] = rubricScenario();
     Sanctum::actingAs($teacher);

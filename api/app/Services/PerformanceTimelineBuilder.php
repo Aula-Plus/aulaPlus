@@ -50,15 +50,17 @@ class PerformanceTimelineBuilder
     ) {}
 
     /**
-     * @return array{results: Collection<int, AssessmentResult>, rubric_results: list<array<string, mixed>>, rubric_scales: list<array<string, mixed>>, marks: array<int, array<string, mixed>>}
+     * @return array{results: Collection<int, AssessmentResult>, rubric_results: list<array<string, mixed>>, rubric_scales: list<array<string, mixed>>, numeric_grade_shown: bool, marks: array<int, array<string, mixed>>}
      */
     public function build(Student $student, User $user, ?string $from, ?string $to, ?int $subjectId = null): array
     {
+        $school = School::query()->findOrFail($student->school_id);
+
         return [
             'results' => $this->results($student, $user, $from, $to, $subjectId),
             'rubric_results' => $this->rubricResults($student, $user, $from, $to, $subjectId),
             'rubric_scales' => $this->rubric->scalesPayload(
-                School::query()->findOrFail($student->school_id),
+                $school,
                 // Only the scales used inside the chart's window: levels from
                 // another year never switch the axis of this one.
                 $this->levelResults($student, $user)
@@ -68,6 +70,7 @@ class PerformanceTimelineBuilder
                     ->pluck('official_scale_levels.official_scale_id'),
                 $this->rubric->groupsOf($student),
             ),
+            'numeric_grade_shown' => (bool) $school->show_primary_numeric_grade,
             'marks' => $this->marks($student, $user, $from, $to),
         ];
     }

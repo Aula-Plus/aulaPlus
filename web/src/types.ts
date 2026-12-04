@@ -554,6 +554,12 @@ export interface StudentPerformanceTimeline {
   rubric_results?: RubricResultPoint[]
   /** The scales of the rubric axis; empty outside Primaria. */
   rubric_scales?: RubricScale[]
+  /**
+   * The school's «Mostrar la calificación numérica junto al nivel de avance»
+   * (PA-094). `false` hides «Nota de 1 a 10» next to the rubric axis; absent
+   * in older payloads (then it is offered as before).
+   */
+  numeric_grade_shown?: boolean
   marks: PerformanceMark[]
 }
 
@@ -763,6 +769,8 @@ export interface GroupPerformanceTimeline {
   results: GroupPerformanceResultPoint[]
   rubric_results?: GroupRubricResultPoint[]
   rubric_scales?: RubricScale[]
+  /** See StudentPerformanceTimeline.numeric_grade_shown. */
+  numeric_grade_shown?: boolean
   marks: GroupPerformanceMark[]
 }
 

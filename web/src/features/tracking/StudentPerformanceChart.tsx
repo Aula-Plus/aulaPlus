@@ -101,7 +101,13 @@ export function StudentPerformanceChart({
 
   const { from, to } = range
   const rubricScales = timeline?.rubric_scales ?? []
-  const scale: ChartScale = chosenScale ?? (rubricScales.length > 0 ? "rubric" : "numeric")
+  // With the school's «Mostrar la calificación numérica junto al nivel de
+  // avance» switched off (PA-094) there is no «Nota de 1 a 10» to pick: the
+  // chart stays on the rubric scale (Eitán, 03/12).
+  const numericOffered = timeline?.numeric_grade_shown !== false
+  const scaleChoice = rubricScales.length > 0 && numericOffered
+  const scale: ChartScale =
+    rubricScales.length > 0 && !numericOffered ? "rubric" : (chosenScale ?? (rubricScales.length > 0 ? "rubric" : "numeric"))
 
   useEffect(() => {
     // Guard against an out-of-order response: changing `from` then `to` fires
@@ -133,7 +139,7 @@ export function StudentPerformanceChart({
       title="Desempeño"
       action={
         <div className="flex flex-wrap items-end gap-3">
-          {rubricScales.length > 0 && (
+          {scaleChoice && (
             <ChartScaleSelect id="performance-scale" value={scale} onChange={setChosenScale} />
           )}
           <div className="grid gap-1.5">

@@ -51,6 +51,7 @@ function studentTimeline(overrides: Partial<StudentPerformanceTimeline> = {}): S
       },
     ],
     rubric_scales: [scale],
+    numeric_grade_shown: true,
     marks: [],
     ...overrides,
   }
@@ -102,6 +103,35 @@ describe("rubric axis", () => {
 
     expect(await screen.findByText("Sin evaluaciones en este rango.")).toBeInTheDocument()
     expect(screen.queryByLabelText("Niveles de ANEP · Primaria")).not.toBeInTheDocument()
+  })
+
+  it("offers no «Nota de 1 a 10» when the school does not show the number, and stays on the levels", async () => {
+    vi.spyOn(performanceApi, "fetchStudentPerformanceTimeline").mockResolvedValue(
+      studentTimeline({ numeric_grade_shown: false }),
+    )
+
+    render(<StudentPerformanceChart studentId={3} />)
+
+    expect(await screen.findByLabelText("Niveles de ANEP · Primaria")).toBeInTheDocument()
+    expect(screen.queryByLabelText("Escala")).not.toBeInTheDocument()
+    expect(screen.queryByText("Nota de 1 a 10")).not.toBeInTheDocument()
+  })
+
+  it("keeps the group's chart on the levels too when the school does not show the number", async () => {
+    vi.spyOn(performanceApi, "fetchGroupPerformanceTimeline").mockResolvedValue({
+      results: [],
+      rubric_results: [
+        { assessment_id: 4, assessment_type: "written", administered_at: "2026-04-10", scale_id: 1, scale_level_id: 11, students_count: 2 },
+      ],
+      rubric_scales: [scale],
+      numeric_grade_shown: false,
+      marks: [],
+    })
+
+    render(<GroupPerformanceChart groupId={5} />)
+
+    expect(await screen.findByLabelText("Niveles de ANEP · Primaria")).toBeInTheDocument()
+    expect(screen.queryByLabelText("Escala")).not.toBeInTheDocument()
   })
 
   it("shows no scale filter outside Primaria and keeps the 1-to-10 chart", async () => {
