@@ -161,6 +161,59 @@ describe("StudentTrackingPage", () => {
     expect(resolveAlert).toHaveBeenCalledWith(5)
   })
 
+  it("shows the «Acompañante terapéutico» section with the companion's role rows to a teacher", async () => {
+    const tracking = baseTracking()
+    tracking.therapeutic_companions = [
+      {
+        id: 3,
+        name: "Romina Silva",
+        weekly_hours: 6,
+        days: ["tuesday", "thursday"],
+        specifications: [
+          { id: 30, subject: null, moment: "Recreos", activity: "Acompaña la integración" },
+          { id: 31, subject: { id: 4, name: "Matemática" }, moment: null, activity: "Le lee la consigna" },
+        ],
+      },
+    ]
+    vi.spyOn(trackingApi, "fetchStudentTracking").mockResolvedValue(tracking)
+    vi.spyOn(trackingApi, "fetchStudentComments").mockResolvedValue([])
+
+    renderPage("teacher")
+
+    const section = await screen.findByTestId("companion-section")
+    expect(within(section).getByText("Romina Silva · 6 h semanales · Martes y jueves")).toBeInTheDocument()
+    expect(within(section).getByRole("columnheader", { name: "Qué hace el acompañante" })).toBeInTheDocument()
+    const all = within(section).getByText("Todas").closest("tr") as HTMLElement
+    expect(within(all).getByText("Recreos")).toBeInTheDocument()
+    expect(within(all).getByText("Acompaña la integración")).toBeInTheDocument()
+    const math = within(section).getByText("Matemática").closest("tr") as HTMLElement
+    expect(within(math).getByText("Le lee la consigna")).toBeInTheDocument()
+  })
+
+  it("shows Dirección the companion's full role rows, what the companion does included", async () => {
+    const tracking = baseTracking()
+    // What the server sends Dirección: the full rows (Eitán, 03/12).
+    tracking.therapeutic_companions = [
+      {
+        id: 3,
+        name: "Romina Silva",
+        weekly_hours: 6,
+        days: ["tuesday"],
+        specifications: [{ id: 31, subject: { id: 4, name: "Matemática" }, moment: "Evaluaciones", activity: "Le lee la consigna" }],
+      },
+    ]
+    vi.spyOn(trackingApi, "fetchStudentTracking").mockResolvedValue(tracking)
+    vi.spyOn(trackingApi, "fetchStudentComments").mockResolvedValue([])
+
+    renderPage("director")
+
+    const section = await screen.findByTestId("companion-section")
+    expect(within(section).getByText("Evaluaciones")).toBeInTheDocument()
+    expect(within(section).getByText("Matemática")).toBeInTheDocument()
+    expect(within(section).getByRole("columnheader", { name: "Qué hace el acompañante" })).toBeInTheDocument()
+    expect(within(section).getByText("Le lee la consigna")).toBeInTheDocument()
+  })
+
   it("shows the overall average and per-subject performance", async () => {
     vi.spyOn(trackingApi, "fetchStudentTracking").mockResolvedValue(baseTracking())
     vi.spyOn(trackingApi, "fetchStudentComments").mockResolvedValue([])

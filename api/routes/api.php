@@ -581,6 +581,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
             Route::post('/meetings', [PsychopedagogyMeetingController::class, 'store']);
             Route::put('/meetings/{meeting}', [PsychopedagogyMeetingController::class, 'update'])->whereNumber('meeting');
             Route::post('/meetings/{meeting}/complete', [PsychopedagogyMeetingController::class, 'complete'])->whereNumber('meeting');
+            Route::post('/meetings/{meeting}/cancel', [PsychopedagogyMeetingController::class, 'cancel'])->whereNumber('meeting');
             Route::get('/companions', [TherapeuticCompanionController::class, 'index']);
             Route::post('/companions', [TherapeuticCompanionController::class, 'store']);
             Route::patch('/companions/{companion}', [TherapeuticCompanionController::class, 'update'])->whereNumber('companion');

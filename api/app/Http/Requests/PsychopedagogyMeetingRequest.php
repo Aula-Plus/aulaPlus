@@ -3,16 +3,18 @@
 namespace App\Http\Requests;
 
 use App\Enums\PsychopedagogyMeetingKind;
+use App\Enums\PsychopedagogyMeetingStatus;
 use App\Models\PsychopedagogyMeeting;
 use App\Support\Tenancy;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 /**
  * «Agendar encuentro» (POST) or edit one (PUT): day, time, kind and with whom
  * (screen 10 › Agenda). An individual session is with one student; a meeting
  * is of one of the school's sheet types and may concern a group and/or a
- * student. Psychopedagogy only.
+ * student. Psychopedagogy only. A cancelled meeting is no longer edited.
  */
 class PsychopedagogyMeetingRequest extends FormRequest
 {
@@ -57,5 +59,18 @@ class PsychopedagogyMeetingRequest extends FormRequest
             ],
             'external_attendees' => ['sometimes', 'nullable', 'string', 'max:160'],
         ];
+    }
+
+    /**
+     * @return array<int, callable>
+     */
+    public function after(): array
+    {
+        return [function (Validator $validator): void {
+            $meeting = $this->route('meeting');
+            if ($meeting instanceof PsychopedagogyMeeting && $meeting->status === PsychopedagogyMeetingStatus::Cancelled) {
+                $validator->errors()->add('status', 'Este encuentro se canceló; ya no se edita.');
+            }
+        }];
     }
 }

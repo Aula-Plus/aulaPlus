@@ -1301,6 +1301,7 @@ export interface AppNotification {
     | CalendarEventInvitedNotice
     | CalendarEventCancelledNotice
     | CalendarEventRescheduledNotice
+    | CalendarEventUninvitedNotice
     | AlertOverdueNotice
     | AccommodationProposalReturnedNotice
     | AccommodationConfirmedNotice
@@ -1343,6 +1344,21 @@ export interface CalendarEventRescheduledNotice {
   time: string | null
   changed_by_id: number | null
   changed_by_name: string | null
+}
+
+/**
+ * I was taken out of a meeting of Psicopedagogía's agenda when it was edited
+ * (ClickUp 1dfd3mc4bge): it left my calendar. A snapshot of what and when I
+ * knew; never the student.
+ */
+export interface CalendarEventUninvitedNotice {
+  type: "calendar_event_uninvited"
+  event_type: "personal" | "meeting"
+  title: string
+  date: string
+  time: string | null
+  removed_by_id: number | null
+  removed_by_name: string | null
 }
 
 /**
@@ -2307,12 +2323,25 @@ export interface NamedRef {
  * acompañante») is free text, visible to whoever sees the companion. An ended
  * companion (`ended_on`) is history: only Psicopedagogía gets those rows.
  */
+/**
+ * One row of a companion's role for their student (ClickUp 1dfd3mc4bge,
+ * delivery 2): subject (`null` = «Todas»), moment and what the companion
+ * does. `activity` — «el motivo del acompañamiento» — never reaches
+ * Dirección: the server leaves it out.
+ */
+export interface CompanionSpecification {
+  id: number
+  subject: NamedRef | null
+  moment: string | null
+  activity?: string
+}
+
 export interface TherapeuticCompanion {
   id: number
   name: string
   weekly_hours: number
   days: Weekday[]
-  role?: string | null
+  specifications?: CompanionSpecification[]
   ended_on?: string | null
   student?: NamedRef | null
   group?: NamedRef | null
@@ -2345,7 +2374,7 @@ export interface PsychopedagogyMeeting {
   group: NamedRef | null
   attendees: NamedRef[]
   external_attendees: string | null
-  status: "scheduled" | "done"
+  status: "scheduled" | "done" | "cancelled"
   has_note: boolean
   sheet: { id: number; status: MeetingSheetStatus } | null
 }
