@@ -10,9 +10,11 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { RequestErrorNotice } from "@/components/ui/request-error-notice"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useAuth } from "@/features/auth/AuthContext"
 import { isTeacher } from "@/lib/permissions"
+import { canRetry, describeRequestError, type RequestErrorInfo } from "@/lib/requestError"
 import { formatShortDate } from "@/lib/utils"
 import {
   fetchAnnualPlan,
@@ -111,6 +113,7 @@ function NewClassForm() {
   const [requirements, setRequirements] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [requestError, setRequestError] = useState<{ info: RequestErrorInfo; journeyId: string } | null>(null)
 
   // From a unit: its plan gives group, subject and unit.
   useEffect(() => {
@@ -202,15 +205,45 @@ function NewClassForm() {
     ...(focus.trim() === "" ? ["el tema"] : []),
   ]
 
-  async function onSubmit(event: FormEvent) {
-    event.preventDefault()
-    if (!canSubmit || targetGroupId === null) return
+  /** Sends the request. What was written stays in the form. */
+  async function send(groupId: number, request: ClassRequestParameters, journeyId: string) {
     setSubmitting(true)
     setError(null)
+    setRequestError(null)
+    try {
+      const proposal = await requestClassProposal(groupId, request, journeyId)
+      navigate(proposalPath(proposal.id))
+    } catch (err) {
+      const info = describeRequestError(err)
+      if (canRetry(info.kind)) {
+        setRequestError({ info, journeyId })
+      } else {
+        setError(requestErrorMessage(err))
+      }
+      setSubmitting(false)
+    }
+  }
 
+  /**
+   * «Probar de nuevo» sends what is on screen now (the teacher may have
+   * corrected it after the error), within the same journey as the first try.
+   * Not offered while the form is missing what it needs.
+   */
+  const retry =
+    requestError && canSubmit && targetGroupId !== null
+      ? () => void send(targetGroupId, buildRequest(), requestError.journeyId)
+      : undefined
+
+  function onSubmit(event: FormEvent) {
+    event.preventDefault()
+    if (!canSubmit || targetGroupId === null) return
+    void send(targetGroupId, buildRequest(), newJourneyId())
+  }
+
+  function buildRequest(): ClassRequestParameters {
     // With a unit the subject comes from its plan (the server takes one or
     // the other, never both); without one, the subject chosen directly.
-    const request: ClassRequestParameters = {
+    return {
       ...(unit ? { unit_id: unit.id } : { subject_id: Number(subjectId) }),
       focus: focus.trim(),
       ...(objectives.trim() ? { objectives: objectives.trim() } : {}),
@@ -220,14 +253,6 @@ function NewClassForm() {
       ...(date ? { date } : {}),
       ...(Number(duration) > 0 ? { duration_minutes: Number(duration) } : {}),
       ...(requirements.trim() ? { requirements: requirements.trim() } : {}),
-    }
-
-    try {
-      const proposal = await requestClassProposal(targetGroupId, request, newJourneyId())
-      navigate(proposalPath(proposal.id))
-    } catch (err) {
-      setError(requestErrorMessage(err))
-      setSubmitting(false)
     }
   }
 
@@ -441,6 +466,17 @@ function NewClassForm() {
             </p>
           )}
           {error && <p className="text-destructive">{error}</p>}
+          {requestError && (
+            <RequestErrorNotice
+              error={requestError.info}
+              message={
+                requestError.info.kind === "server"
+                  ? "La IA no está respondiendo. Lo que escribiste sigue acá."
+                  : undefined
+              }
+              onRetry={retry}
+            />
+          )}
           <div>
             <Button type="submit" disabled={!canSubmit}>
               <Sparkles aria-hidden="true" />
