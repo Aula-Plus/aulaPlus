@@ -488,6 +488,32 @@ Ctrl+K / ⌘K en todas las pantallas (`web/src/features/search/GlobalSearch.tsx`
   cuando existan (pantalla 18, hoy fuera de alcance).
 - La consulta puede contener nombres de alumnos: no se loguea.
 
+## Errores en pantalla
+
+ClickUp 1dfd3mc6v4u. Solo frontend: el servidor responde como siempre y cada
+pantalla traduce al español. El patrón es `web/src/lib/requestError.ts`
+(`describeRequestError` clasifica el error) más el aviso
+`web/src/components/ui/request-error-notice.tsx` (`RequestErrorNotice`).
+
+| Tipo (`kind`) | Cuándo | Qué se dice | Probar de nuevo | «Si sigue pasando, avisanos» |
+|---|---|---|---|---|
+| `validation` | 422 | El campo que falló, marcado, en español (los textos del servidor pueden venir en inglés) | No | No |
+| `forbidden` | 403 | Que no tiene permiso y a quién pedírselo | No | No |
+| `not_found` | 404 | Que eso ya no está (o se saca de la lista sin aviso) | No | No |
+| `too_large` | 413 | Qué es demasiado grande y el máximo | No | No |
+| `rate_limited` | 429 | «Probá de nuevo en un rato», sin decir si el límite es del colegio o de la persona | No | No |
+| `offline` | Sin respuesta y `navigator.onLine === false` | Que revise su conexión | Sí | No |
+| `unreachable` | Sin respuesta con internet: Aula+ no contesta | Falla nuestra | Sí | Sí |
+| `server` | 5xx | «Algo falló de nuestro lado» | Sí | Sí |
+
+- Un error nunca borra lo que había en pantalla (ni el formulario ni la lista).
+- Los errores de la persona le dicen qué hacer; no la mandan a soporte.
+- El enlace va a `/ayuda` con la pantalla de origen, como el del menú; ahí
+  «Algo no funciona» es la opción por defecto.
+- Ya usan el patrón: subir un material (M2), crear un programa anual (P3b),
+  pedir una clase a la IA (P14) y eliminar una evaluación (E9). El resto de
+  las pantallas se pasa en otra tarea.
+
 ## Estado actual (scaffolding)
 
 **Implementado**
