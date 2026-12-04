@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react"
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import { CalendarRange } from "lucide-react"
 
@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
+import { RequestErrorNotice } from "@/components/ui/request-error-notice"
+import { describeRequestError, type RequestErrorInfo } from "@/lib/requestError"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import {
   createAnnualPlan,
@@ -18,8 +20,9 @@ import {
   fetchAnnualPlans,
   type AnnualPlanOptions,
   type AnnualPlanSummary,
+  type NewAnnualPlan,
 } from "./annualPlansApi"
-import { createPlanError } from "./planErrors"
+import { createPlanError, findSamePlan } from "./planErrors"
 
 /**
  * Entry to screen 12 (Programa anual): the plans the person can open — a
@@ -39,6 +42,14 @@ export function AnnualPlansListPage() {
       .catch(() => setError("No pudimos cargar los programas anuales."))
   }, [])
 
+  /** Reloads the list for the form; a failure keeps what was on screen. */
+  const reloadPlans = useCallback(async () => {
+    const loaded = await fetchAnnualPlans()
+    setPlans(loaded)
+    setError(null)
+    return loaded
+  }, [])
+
   return (
     <div className="grid gap-6">
       <PageHeader
@@ -50,7 +61,7 @@ export function AnnualPlansListPage() {
         }
       />
 
-      {teacher && <NewPlanForm />}
+      {teacher && <NewPlanForm plans={plans ?? []} reloadPlans={reloadPlans} />}
 
       <SectionCard title={teacher ? "Mis programas" : "Programas del colegio"} bare>
         {error ? (
@@ -101,14 +112,22 @@ export function AnnualPlansListPage() {
   )
 }
 
-function NewPlanForm() {
+function NewPlanForm({
+  plans,
+  reloadPlans,
+}: {
+  /** The teacher's own plans, as listed below (not paginated). */
+  plans: AnnualPlanSummary[]
+  reloadPlans: () => Promise<AnnualPlanSummary[]>
+}) {
   const navigate = useNavigate()
   const [options, setOptions] = useState<AnnualPlanOptions | null>(null)
   const [assignment, setAssignment] = useState("")
   const [framework, setFramework] = useState("")
   const [year, setYear] = useState(() => String(new Date().getFullYear()))
   const [purpose, setPurpose] = useState("")
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<ReactNode>(null)
+  const [requestError, setRequestError] = useState<{ info: RequestErrorInfo; input: NewAnnualPlan } | null>(null)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -120,28 +139,74 @@ function NewPlanForm() {
       .catch(() => setError("No pudimos cargar tus grupos y materias."))
   }, [])
 
-  async function onSubmit(event: FormEvent) {
+  function alreadyHave(plan: AnnualPlanSummary): ReactNode {
+    return (
+      <>
+        Ya tenés el programa {plan.subject.name} · {plan.group.name} {plan.year}.{" "}
+        <Link to={`/programa-anual/${plan.id}`} className="underline underline-offset-4">
+          Abrirlo
+        </Link>
+      </>
+    )
+  }
+
+  /** The server refused the subject: either the plan exists (made meanwhile) or the teacher doesn't give it. */
+  async function explainRefusedSubject(input: NewAnnualPlan, err: unknown): Promise<ReactNode> {
+    let reloaded: AnnualPlanSummary[]
+    try {
+      reloaded = await reloadPlans()
+    } catch {
+      return createPlanError(err)
+    }
+    const same = findSamePlan(reloaded, input)
+    if (same) return alreadyHave(same)
+    const picked = options?.assignments.find((a) => a.group_id === input.group_id && a.subject_id === input.subject_id)
+    return picked
+      ? `No das ${picked.subject_name} en ${picked.group_name}. Dirección asigna las materias desde Grupos.`
+      : createPlanError(err)
+  }
+
+  async function create(input: NewAnnualPlan) {
+    setSaving(true)
+    setError(null)
+    setRequestError(null)
+    try {
+      const plan = await createAnnualPlan(input)
+      navigate(`/programa-anual/${plan.id}`)
+    } catch (err) {
+      const info = describeRequestError(err)
+      if (info.kind === "validation" && info.fieldErrors.subject_id) {
+        setError(await explainRefusedSubject(input, err))
+      } else if (info.kind === "validation") {
+        setError(createPlanError(err))
+      } else {
+        setRequestError({ info, input })
+      }
+      setSaving(false)
+    }
+  }
+
+  function onSubmit(event: FormEvent) {
     event.preventDefault()
     const [groupId, subjectId] = assignment.split(":").map(Number)
     if (!groupId || !subjectId || !framework) {
       setError("Elegí el grupo y la materia, y el marco curricular.")
       return
     }
-    setSaving(true)
-    setError(null)
-    try {
-      const plan = await createAnnualPlan({
-        group_id: groupId,
-        subject_id: subjectId,
-        curricular_framework_id: Number(framework),
-        year: Number(year),
-        description: purpose.trim() || undefined,
-      })
-      navigate(`/programa-anual/${plan.id}`)
-    } catch (err) {
-      setError(createPlanError(err))
-      setSaving(false)
+    const input: NewAnnualPlan = {
+      group_id: groupId,
+      subject_id: subjectId,
+      curricular_framework_id: Number(framework),
+      year: Number(year),
+      description: purpose.trim() || undefined,
     }
+    const same = findSamePlan(plans, input)
+    if (same) {
+      setRequestError(null)
+      setError(alreadyHave(same))
+      return
+    }
+    void create(input)
   }
 
   return (
@@ -204,7 +269,18 @@ function NewPlanForm() {
               placeholder="Qué querés que el grupo logre al cierre del año."
             />
           </div>
-          {error && <p className="text-sm text-destructive md:col-span-2">{error}</p>}
+          {error && (
+            <p role="alert" className="text-sm text-destructive md:col-span-2">
+              {error}
+            </p>
+          )}
+          {requestError && (
+            <RequestErrorNotice
+              className="md:col-span-2"
+              error={requestError.info}
+              onRetry={() => void create(requestError.input)}
+            />
+          )}
           <div className="md:col-span-2">
             <Button type="submit" disabled={saving}>
               {saving ? "Creando…" : "Crear programa"}
