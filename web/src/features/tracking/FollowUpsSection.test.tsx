@@ -89,7 +89,7 @@ describe("FollowUpsSection", () => {
     expect(screen.queryByText(/vencid|sin resolver|llegó a su fecha/i)).not.toBeInTheDocument()
   })
 
-  it("'Entendido' only marks the notice read; the follow-up stays pending", async () => {
+  it("'Marcar como leída' only marks the notice read; the follow-up stays pending", async () => {
     vi.spyOn(api, "fetchMyFollowUps").mockResolvedValue([pendingFollowUp()])
     vi.spyOn(api, "fetchNotifications").mockResolvedValue([
       {
@@ -107,7 +107,7 @@ describe("FollowUpsSection", () => {
       </MemoryRouter>,
     )
 
-    await userEvent.click(await screen.findByRole("button", { name: /entendido/i }))
+    await userEvent.click(await screen.findByRole("button", { name: "Marcar como leída" }))
 
     expect(markRead).toHaveBeenCalledWith("n1")
     expect(resolve).not.toHaveBeenCalled()
@@ -144,7 +144,7 @@ describe("FollowUpsSection", () => {
 
     expect(await screen.findByRole("link", { name: "Notificaciones, 1 aviso sin leer" })).toBeInTheDocument()
 
-    await userEvent.click(await screen.findByRole("button", { name: /entendido/i }))
+    await userEvent.click(await screen.findByRole("button", { name: "Marcar como leída" }))
 
     expect(await screen.findByRole("link", { name: "Notificaciones" })).toBeInTheDocument()
     expect(screen.queryByText(/sin leer/i)).not.toBeInTheDocument()
@@ -189,7 +189,7 @@ describe("FollowUpsSection", () => {
     expect(screen.getByText("Juan Pérez")).toBeInTheDocument()
     expect(screen.getByText(/te asignaron un seguimiento de Juan Pérez/i)).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole("button", { name: /entendido/i }))
+    await userEvent.click(screen.getByRole("button", { name: "Marcar como leída" }))
 
     expect(markRead).toHaveBeenCalledWith("n1")
     expect(screen.queryByText(/te asignaron un seguimiento/i)).not.toBeInTheDocument()
