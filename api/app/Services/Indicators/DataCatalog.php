@@ -61,7 +61,13 @@ class DataCatalog
             ]);
         }
 
-        return $sources;
+        // What is closed to teachers, for the warning of «+ Docentes» (R9).
+        $access = new IndicatorSourceAccess;
+
+        return array_map(static fn (array $source): array => [
+            ...$source,
+            'closed_for_teachers' => $access->closedForTeachers([['type' => $source['type'], 'id' => $source['id']]]),
+        ], $sources);
     }
 
     /**

@@ -26,6 +26,17 @@ class CrossingPolicy
         return $this->sharesSchool($user, $crossing) && $this->isStaffOfScreen($user);
     }
 
+    /**
+     * Which students a crossing reaches and its reading on the student file
+     * (the «Cruces» tab, the subtle badge in lists with names) and the counts
+     * in the group profile: Psicopedagogía and Dirección only — never a
+     * teacher, not even for an indicator with «+ Docentes» (P30-IND-03).
+     */
+    public function viewReadings(User $user): bool
+    {
+        return $this->isStaffOfScreen($user);
+    }
+
     public function create(User $user): bool
     {
         return $this->isStaffOfScreen($user);

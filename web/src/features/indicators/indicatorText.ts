@@ -45,6 +45,21 @@ export const displayPlaceLabels: Record<IndicatorDisplayPlace, string> = {
   group_points: "Grupo · puntos sin nombres",
 }
 
+/**
+ * Where each «Dónde se ve» choice lands (P30-IND-03; ClickUp 1dfd3mc4bgp,
+ * second delivery: «quien arma un indicador entiende, antes de guardarlo,
+ * cómo y dónde se va a ver»).
+ */
+export const displayPlaceWhere: Record<IndicatorDisplayPlace, string> = {
+  profile_band: "Ficha del alumno, solapa Cruces: su franja con lo que significa.",
+  profile_bar: "Ficha del alumno, solapa Cruces: dónde queda dentro del rango de su grupo.",
+  profile_bell: "Ficha del alumno, solapa Cruces: su lugar en la campana de su grado y año.",
+  profile_timeline: "Ficha del alumno, solapa Cruces: un punto por año lectivo.",
+  group_band_bars: "Perfil del grupo: cuántos alumnos hay en cada franja, sin nombres.",
+  group_points: "Perfil del grupo: un punto por alumno, sin nombres ni orden.",
+  cross_chart: "Indicadores y cruces, Gráfico de cruces: se ofrece como eje. Solo Psicopedagogía y Dirección.",
+}
+
 export const operatorLabels: Record<CrossingOperator, string> = {
   band: "en la franja",
   level: "en el nivel de avance",
@@ -128,6 +143,36 @@ export function populationText(population: Population): string {
     return `dentro de su grupo${population.label ? ` ${population.label}` : ""} (${population.size})`
   }
   return `dentro de ${population.label ?? "su grado"} y año lectivo (${population.size})`
+}
+
+/**
+ * The rule of a reading as the student file shows it (P04-CRU-01: «Se
+ * cumplió: Comprensión lectora en la franja «Inicial» y …»), from the
+ * condition as the server presents it: the datum's name, a subject's grade
+ * rule and a level's name.
+ */
+export function readingRuleText(
+  conditions: {
+    source: { type: SourceType; name: string | null; grades?: SubjectGrades | null }
+    operator: CrossingOperator
+    value: string | number
+    value_label?: string | null
+  }[],
+): string {
+  return conditions
+    .map((condition) => {
+      const label = sourceLabel(
+        condition.source.type,
+        condition.source.name,
+        condition.source.type === "subject" ? (condition.source.grades ?? null) : undefined,
+      )
+      if (condition.operator === "band") return `${label} ${operatorLabels.band} «${condition.value}»`
+      if (condition.operator === "level") {
+        return `${label} ${operatorLabels.level} «${condition.value_label ?? condition.value}»`
+      }
+      return `${label} ${operatorLabels[condition.operator]} ${formatNumber(Number(condition.value))}`
+    })
+    .join(" y ")
 }
 
 /**

@@ -74,9 +74,22 @@ class IndicatorData
     /** @var list<int> indicator ids being calculated (cycle guard) */
     protected array $stack = [];
 
-    public function __construct(protected ResultScales $scales)
+    /**
+     * The school year defaults to the current one; the student file's «línea
+     * en el tiempo» and a past group's profile read another (forYear).
+     */
+    public function __construct(protected ResultScales $scales, ?int $year = null)
     {
-        $this->year = SchoolTime::today()->year;
+        $this->year = $year ?? SchoolTime::today()->year;
+    }
+
+    /**
+     * The same data as they stood in another school year: that year's roster,
+     * that year's grades and takes, and nothing taken after it.
+     */
+    public function forYear(int $year): self
+    {
+        return $year === $this->year ? $this : new self($this->scales, $year);
     }
 
     public function schoolYear(): int
@@ -193,12 +206,13 @@ class IndicatorData
      * The levels of progress a source can take, in the scale's order: only
      * for a subject or assessment recorded with a Primaria scale.
      *
+     * @param  array<string, mixed>|null  $grades
      * @return list<array{id: int, name: string, position: int}>
      */
-    public function levels(string $type, int $id): array
+    public function levels(string $type, int $id, ?array $grades = null): array
     {
         $levelIds = match (IndicatorSourceType::tryFrom($type)) {
-            IndicatorSourceType::Subject => $this->subjectAggregate($id, new SubjectGrades)->pluck('level_id'),
+            IndicatorSourceType::Subject => $this->subjectAggregate($id, SubjectGrades::fromArray($grades))->pluck('level_id'),
             IndicatorSourceType::Assessment => AssessmentResult::query()->where('assessment_id', $id)->pluck('official_scale_level_id'),
             default => collect(),
         };
@@ -345,8 +359,12 @@ class IndicatorData
             ->where('screening_test_applications.screening_test_type_id', $type->id)
             ->whereNotNull('screening_test_results.score')
             ->whereIn('screening_test_results.student_id', array_keys($this->roster()))
-            ->when($type->taken_every_year, fn ($query) => $query
-                ->whereBetween('screening_test_applications.application_date', ["{$this->year}-01-01", "{$this->year}-12-31"]))
+            ->when(
+                $type->taken_every_year,
+                fn ($query) => $query->whereBetween('screening_test_applications.application_date', ["{$this->year}-01-01", "{$this->year}-12-31"]),
+                // Nothing taken after the year being read (a past year's line).
+                fn ($query) => $query->where('screening_test_applications.application_date', '<=', "{$this->year}-12-31"),
+            )
             ->orderByDesc('screening_test_applications.application_date')
             ->orderByDesc('screening_test_results.id')
             ->select(['screening_test_results.student_id', 'screening_test_results.score', 'screening_test_results.band', 'screening_test_applications.application_date'])
@@ -623,7 +641,11 @@ class IndicatorData
 
         ExternalMeasureValue::query()
             ->where('external_measure_id', $measure->id)
-            ->when($measure->taken_every_year, fn ($query) => $query->where('school_year', $this->year))
+            ->when(
+                $measure->taken_every_year,
+                fn ($query) => $query->where('school_year', $this->year),
+                fn ($query) => $query->where('school_year', '<=', $this->year),
+            )
             ->orderByDesc('school_year')
             ->get(['student_id', 'school_year', 'value'])
             ->each(function (ExternalMeasureValue $row) use (&$values): void {

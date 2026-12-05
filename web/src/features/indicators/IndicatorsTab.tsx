@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { Link } from "react-router-dom"
 import { Plus, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
@@ -31,6 +32,7 @@ import {
   sourceLabel,
   zPopulationLabels,
 } from "./indicatorText"
+import { DisplayPlacePreview } from "./DisplayPlacePreview"
 import { GradeRuleFields } from "./GradeRuleFields"
 import { indicatorSaveError } from "./saveErrors"
 
@@ -264,10 +266,19 @@ function IndicatorForm({
     (source) => !(source.type === "indicator" && source.id === id) && !(source.number_coverage === 0 && source.level_coverage > 0),
   )
   const [min, max] = inputRange[input.calculation]
+  // What «+ Docentes» can't open (Eitán, 05/12): each closed datum, once.
+  const closedForTeachers = input.inputs
+    .flatMap((ref) => catalog.sources.find((source) => source.type === ref.type && source.id === ref.id)?.closed_for_teachers ?? [])
+    .filter((closed, index, all) => all.findIndex((other) => other.type === closed.type && other.id === closed.id) === index)
 
   function update(patch: Partial<IndicatorInput>) {
     setInput((current) => ({ ...current, ...patch }))
     setSummary(null)
+  }
+
+  /** Where it shows does not change the numbers: today's preview stays. */
+  function setPlaces(display_places: IndicatorDisplayPlace[]) {
+    setInput((current) => ({ ...current, display_places }))
   }
 
   function updateBand(index: number, patch: Partial<IndicatorBand>) {
@@ -572,27 +583,35 @@ function IndicatorForm({
 
         <fieldset className="grid gap-2">
           <legend className="text-sm font-medium">Dónde se ve</legend>
-          <div className="grid gap-1 sm:grid-cols-2">
+          <p className="text-xs text-muted-foreground">
+            Cada opción muestra cómo se va a ver y dónde, con las franjas que estás escribiendo.
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2">
             {DISPLAY_PLACES.map((place) => (
-              <label key={place} className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
+              <div key={place} className="grid gap-1">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={input.display_places.includes(place)}
+                    onChange={(event) =>
+                      setPlaces(
+                        event.target.checked
+                          ? [...input.display_places, place]
+                          : input.display_places.filter((candidate) => candidate !== place),
+                      )
+                    }
+                  />
+                  {displayPlaceLabels[place]}
+                </label>
+                <DisplayPlacePreview
+                  place={place}
+                  bands={input.bands}
+                  summary={summary}
                   checked={input.display_places.includes(place)}
-                  onChange={(event) =>
-                    update({
-                      display_places: event.target.checked
-                        ? [...input.display_places, place]
-                        : input.display_places.filter((candidate) => candidate !== place),
-                    })
-                  }
                 />
-                {displayPlaceLabels[place]}
-              </label>
+              </div>
             ))}
           </div>
-          <p className="text-xs text-muted-foreground">
-            En la ficha del alumno y en el perfil del grupo se muestra en una próxima entrega; hoy se guarda la elección.
-          </p>
         </fieldset>
 
         <fieldset className="grid gap-2">
@@ -609,6 +628,35 @@ function IndicatorForm({
           <p className="text-xs text-muted-foreground">
             Viene apagado. Si se prende, el docente lo ve en la ficha de cada alumno y en su grupo, nunca en los cruces.
           </p>
+          {input.teacher_visible && closedForTeachers.length > 0 && (
+            <div className="grid gap-1 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm dark:bg-amber-950/30" data-testid="closed-for-teachers">
+              <p>«+ Docentes» no abre datos que están cerrados en otro lado. Para que el docente vea este indicador:</p>
+              <ul className="grid gap-1">
+                {closedForTeachers.map((closed) => (
+                  <li key={`${closed.type}:${closed.id}`}>
+                    {closed.reason === "screening_hidden" ? (
+                      <>
+                        El screening «{closed.name}» no tiene prendido «lo ven los docentes». Se abre en{" "}
+                        <Link className="text-primary underline underline-offset-4" to="/pruebas-de-sondeo/tipos">
+                          Screenings
+                        </Link>
+                        .
+                      </>
+                    ) : (
+                      <>
+                        Las notas de {closed.name} solo las ven quienes dan esa materia: los demás docentes no lo van a ver. Se abre en{" "}
+                        <Link className="text-primary underline underline-offset-4" to="/ajustes/calificaciones">
+                          Calificaciones
+                        </Link>
+                        .
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <p className="text-xs text-muted-foreground">Si después se vuelve a cerrar, el indicador deja de verse para los docentes.</p>
+            </div>
+          )}
         </fieldset>
 
         {summary && (

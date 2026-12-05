@@ -11,7 +11,7 @@ use App\Models\User;
  *
  * Screen 30 «Indicadores y cruces» is only for Psicopedagogía and Dirección,
  * who both create and edit (P30-DAT/IND/CRU/GRA-01: a teacher does not enter).
- * No method ever grants a teacher; tenant isolation is checked here as well
+ * Only viewResults grants a teacher, for an indicator with «+ Docentes»; tenant isolation is checked here as well
  * as by the SchoolScope (defence in depth).
  */
 class IndicatorPolicy
@@ -24,6 +24,24 @@ class IndicatorPolicy
     public function view(User $user, Indicator $indicator): bool
     {
         return $this->sharesSchool($user, $indicator) && $this->isStaffOfScreen($user);
+    }
+
+    /**
+     * See the indicator's result where the school chose to show it — the
+     * student file and the group profile (ClickUp 1dfd3mc4bgp, second
+     * delivery). Psicopedagogía and Dirección always; a teacher only when the
+     * indicator has «+ Docentes» on (P30-IND-03), and then only for students
+     * and groups StudentPolicy/GroupPolicy already let them see. Never the
+     * crossings (CrossingPolicy), never this screen.
+     */
+    public function viewResults(User $user, Indicator $indicator): bool
+    {
+        if (! $this->sharesSchool($user, $indicator)) {
+            return false;
+        }
+
+        return $this->isStaffOfScreen($user)
+            || ($indicator->teacher_visible && $user->hasRole(Role::Teacher->value));
     }
 
     public function create(User $user): bool

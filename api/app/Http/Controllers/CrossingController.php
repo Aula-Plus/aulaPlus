@@ -7,7 +7,7 @@ use App\Models\Crossing;
 use App\Services\Indicators\CrossingEvaluator;
 use App\Services\Indicators\DataCatalog;
 use App\Services\Indicators\IndicatorData;
-use App\Services\Indicators\SubjectGrades;
+use App\Services\Indicators\IndicatorViews;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Response;
 
@@ -17,8 +17,8 @@ use Illuminate\Http\Response;
  * (P30-DEC-04). Psicopedagogía and Dirección only (CrossingPolicy).
  *
  * The preview counts per group and never names a student (PO decision 5):
- * «3 alumnos de 5.°A · 1 de 5.°B». Showing the reading on the student file is
- * the second delivery.
+ * «3 alumnos de 5.°A · 1 de 5.°B». The reading on the student file and the
+ * counts in the group profile come from IndicatorViews.
  */
 class CrossingController extends Controller
 {
@@ -73,6 +73,27 @@ class CrossingController extends Controller
     }
 
     /**
+     * GET /crossings/matches — for the subtle badge in lists with names
+     * (P30-DEC-61): how many crossings each student reaches today, only for
+     * Psicopedagogía and Dirección (CrossingPolicy::viewReadings). Ids and
+     * counts only: the list already has the names, and never a score.
+     */
+    public function matches(): JsonResponse
+    {
+        $this->authorize('viewReadings', Crossing::class);
+
+        $counts = (new IndicatorViews(app(IndicatorData::class)))->crossingCountsPerStudent();
+
+        return response()->json([
+            'data' => array_map(
+                static fn (int $studentId, int $count): array => ['student_id' => $studentId, 'count' => $count],
+                array_keys($counts),
+                array_values($counts),
+            ),
+        ]);
+    }
+
+    /**
      * POST /crossings/preview — whom the crossing being edited would reach
      * today, counted per group.
      */
@@ -104,16 +125,7 @@ class CrossingController extends Controller
             'id' => $crossing->id,
             'name' => $crossing->name,
             'reading' => $crossing->reading,
-            'conditions' => array_map(fn (array $condition): array => [
-                ...$condition,
-                'source' => array_filter([
-                    ...$condition['source'],
-                    // A subject always says which grades it reads, so the
-                    // reading shows the rule that applied.
-                    'grades' => SubjectGrades::forSource((string) $condition['source']['type'], $condition['source']['grades'] ?? null),
-                    'name' => $catalog->name((string) $condition['source']['type'], (int) $condition['source']['id']),
-                ], static fn ($value, string $key): bool => $key !== 'grades' || $value !== null, ARRAY_FILTER_USE_BOTH),
-            ], $conditions),
+            'conditions' => IndicatorViews::presentConditions($conditions, $catalog),
             'preview' => $evaluator->preview($conditions),
             'updated_at' => $crossing->updated_at?->toIso8601String(),
         ];

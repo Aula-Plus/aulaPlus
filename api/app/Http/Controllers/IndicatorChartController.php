@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\IndicatorChartRequest;
 use App\Services\Indicators\DataCatalog;
 use App\Services\Indicators\IndicatorData;
+use App\Services\Indicators\SubjectGrades;
 use Illuminate\Http\JsonResponse;
 
 /**
@@ -16,7 +17,8 @@ use Illuminate\Http\JsonResponse;
  *
  * A level of progress without the school's equivalence (Primaria) is placed
  * on an axis of the scale's levels, in the official order — never turned
- * into a number (PA-087/PA-088).
+ * into a number (PA-087/PA-088). A subject axis reads the grades its rule
+ * keeps (`x_grades` / `y_grades`, ClickUp 1dfd3mc4bgp second delivery).
  */
 class IndicatorChartController extends Controller
 {
@@ -33,7 +35,9 @@ class IndicatorChartController extends Controller
         foreach (['x', 'y'] as $axis) {
             $type = (string) $request->validated("{$axis}_type");
             $id = (int) $request->validated("{$axis}_id");
-            $raw = $data->values($type, $id);
+            // A subject axis reads the grades its rule keeps (every one by default).
+            $grades = SubjectGrades::forSource($type, $request->validated("{$axis}_grades"));
+            $raw = $data->values($type, $id, $grades);
             $numeric = array_filter($raw, static fn (array $datum): bool => $datum['value'] !== null);
             $kind = $numeric === [] && $raw !== [] ? 'level' : 'number';
             $bands = $data->bands($type, $id);
@@ -42,12 +46,13 @@ class IndicatorChartController extends Controller
                 'type' => $type,
                 'id' => $id,
                 'name' => $catalog->name($type, $id),
+                'grades' => $grades,
                 'kind' => $kind,
                 'scale' => $data->scale($type, $id),
                 // Every band but the last ends at a cut.
                 'cuts' => array_values(array_filter(array_column(array_slice($bands, 0, -1), 'max'), static fn ($max): bool => $max !== null)),
                 'bands' => $bands,
-                'levels' => $kind === 'level' ? $data->levels($type, $id) : [],
+                'levels' => $kind === 'level' ? $data->levels($type, $id, $grades) : [],
             ];
 
             $values[$axis] = $kind === 'level'

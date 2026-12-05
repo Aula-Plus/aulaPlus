@@ -39,6 +39,7 @@ use App\Http\Controllers\GradesVisibilitySettingsController;
 use App\Http\Controllers\GroupCommentController;
 use App\Http\Controllers\GroupComparisonController;
 use App\Http\Controllers\GroupController;
+use App\Http\Controllers\GroupIndicatorController;
 use App\Http\Controllers\GroupLevelController;
 use App\Http\Controllers\GroupProfileController;
 use App\Http\Controllers\GroupTeacherAssignmentController;
@@ -74,6 +75,7 @@ use App\Http\Controllers\StudentBarrierController;
 use App\Http\Controllers\StudentCommentController;
 use App\Http\Controllers\StudentController;
 use App\Http\Controllers\StudentHistoryController;
+use App\Http\Controllers\StudentIndicatorController;
 use App\Http\Controllers\StudentPerformanceTimelineController;
 use App\Http\Controllers\StudentResultController;
 use App\Http\Controllers\StudentTeamSummaryController;
@@ -475,6 +477,14 @@ Route::middleware('auth:sanctum')->group(function (): void {
         Route::patch('/crossings/{crossing}', [CrossingController::class, 'update'])->whereNumber('crossing');
         Route::delete('/crossings/{crossing}', [CrossingController::class, 'destroy'])->whereNumber('crossing');
         Route::get('/indicator-chart', [IndicatorChartController::class, 'show']);
+        // Second delivery: where an indicator shows outside screen 30 — the
+        // «Cruces» tab of the student file and the group profile — and the
+        // crossing badge for lists with names. Each field is decided per
+        // viewer (IndicatorViews): a teacher only gets indicators with
+        // «+ Docentes» and never a crossing.
+        Route::get('/crossings/matches', [CrossingController::class, 'matches']);
+        Route::get('/students/{student}/indicators', [StudentIndicatorController::class, 'show']);
+        Route::get('/groups/{group}/indicators', [GroupIndicatorController::class, 'show']);
 
         // Session 10: performance timeline (docs/prompts/20-linea-tiempo-
         // alumno.md). Read-only aggregator over the results line + six mark

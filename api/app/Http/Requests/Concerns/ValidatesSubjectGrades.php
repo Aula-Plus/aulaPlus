@@ -31,17 +31,20 @@ trait ValidatesSubjectGrades
 
     /**
      * @param  array<string, mixed>  $source  `{type, id, grades?}`
+     * @param  string|null  $gradesPath  where the rule was sent, when not `{$path}.grades`
+     *                                   (the chart's flat `x_grades`)
      */
-    protected function validateSubjectGrades(Validator $validator, string $path, array $source): void
+    protected function validateSubjectGrades(Validator $validator, string $path, array $source, ?string $gradesPath = null): void
     {
         $grades = $source['grades'] ?? null;
+        $gradesPath ??= "{$path}.grades";
 
         if ($grades === null) {
             return;
         }
 
         if (($source['type'] ?? null) !== IndicatorSourceType::Subject->value) {
-            $validator->errors()->add("{$path}.grades", 'Only a subject datum takes a grade rule.');
+            $validator->errors()->add($gradesPath, 'Only a subject datum takes a grade rule.');
 
             return;
         }
@@ -49,7 +52,7 @@ trait ValidatesSubjectGrades
         $rule = SubjectGradeRule::tryFrom((string) ($grades['rule'] ?? ''));
 
         if ($rule === null) {
-            $validator->errors()->add("{$path}.grades.rule", 'The grade rule is required.');
+            $validator->errors()->add("{$gradesPath}.rule", 'The grade rule is required.');
 
             return;
         }
@@ -57,9 +60,9 @@ trait ValidatesSubjectGrades
         $category = $grades['category'] ?? null;
 
         if ($rule->needsCategory() && ($category === null || $category === '')) {
-            $validator->errors()->add("{$path}.grades.category", 'This grade rule needs a category.');
+            $validator->errors()->add("{$gradesPath}.category", 'This grade rule needs a category.');
         } elseif (! $rule->needsCategory() && $category !== null) {
-            $validator->errors()->add("{$path}.grades.category", 'This grade rule takes no category.');
+            $validator->errors()->add("{$gradesPath}.category", 'This grade rule takes no category.');
         }
     }
 }

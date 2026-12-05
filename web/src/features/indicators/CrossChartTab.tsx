@@ -1,7 +1,15 @@
 import { useEffect, useState } from "react"
 import { SectionCard } from "@/components/ui/section-card"
-import { fetchChart, type ChartAxis, type ChartData, type ChartPoint, type IndicatorDataCatalog } from "./indicatorsApi"
-import { formatNumber, populationText, sourceLabel } from "./indicatorText"
+import {
+  fetchChart,
+  type ChartAxis,
+  type ChartData,
+  type ChartPoint,
+  type IndicatorDataCatalog,
+  type SubjectGrades,
+} from "./indicatorsApi"
+import { DEFAULT_GRADES, formatNumber, gradesText, populationText, sourceLabel } from "./indicatorText"
+import { GradeRuleFields } from "./GradeRuleFields"
 
 const WIDTH = 720
 const HEIGHT = 420
@@ -11,12 +19,19 @@ const PAD = 56
  * «Gráfico de cruces» (P30-GRA-02): one datum per axis and a group or the
  * whole school. Each point is a student with both data; the dotted lines are
  * the band cuts the school configured. No order and no score list: it is a
- * chart and not a table precisely so it never becomes a ranking. The name
- * shows only on hover (the point's <title>).
+ * chart and not a table precisely so it never becomes a ranking. Who a point
+ * is shows on hover (the point's <title>) and on tap, below the chart.
+ *
+ * An axis of levels goes from the lowest to the best: «Avance destacado» at
+ * the right and at the top (IC1, Eitán 05/12). Levels are stored highest
+ * first (position 1 is the best), so the axis draws them reversed.
  *
  * Indicators marked «Gráfico de cruces» come first; the other data can be
  * chosen too, so a Primaria subject read by level of progress has its own
  * axis of levels, in the scale's order (never turned into a number).
+ *
+ * A subject axis chooses which of its grades it reads, with the same five
+ * rules an indicator has (ClickUp 1dfd3mc4bgp, second delivery).
  */
 export function CrossChartTab({ catalog }: { catalog: IndicatorDataCatalog }) {
   const options = [
@@ -25,6 +40,8 @@ export function CrossChartTab({ catalog }: { catalog: IndicatorDataCatalog }) {
   ]
   const [x, setX] = useState(options[0] ? `${options[0].type}:${options[0].id}` : "")
   const [y, setY] = useState(options[1] ? `${options[1].type}:${options[1].id}` : "")
+  const [xGrades, setXGrades] = useState<SubjectGrades>(DEFAULT_GRADES)
+  const [yGrades, setYGrades] = useState<SubjectGrades>(DEFAULT_GRADES)
   const [groupId, setGroupId] = useState("")
   const [chart, setChart] = useState<ChartData | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -35,8 +52,8 @@ export function CrossChartTab({ catalog }: { catalog: IndicatorDataCatalog }) {
     const [xType, xId] = x.split(":")
     const [yType, yId] = y.split(":")
     fetchChart(
-      { type: xType as ChartAxis["type"], id: Number(xId) },
-      { type: yType as ChartAxis["type"], id: Number(yId) },
+      { type: xType as ChartAxis["type"], id: Number(xId), ...(xType === "subject" ? { grades: xGrades } : {}) },
+      { type: yType as ChartAxis["type"], id: Number(yId), ...(yType === "subject" ? { grades: yGrades } : {}) },
       groupId ? Number(groupId) : undefined,
     ).then(
       (data) => {
@@ -51,7 +68,7 @@ export function CrossChartTab({ catalog }: { catalog: IndicatorDataCatalog }) {
     return () => {
       cancelled = true
     }
-  }, [x, y, groupId])
+  }, [x, y, groupId, xGrades, yGrades])
 
   if (options.length < 2) {
     return (
@@ -84,8 +101,16 @@ export function CrossChartTab({ catalog }: { catalog: IndicatorDataCatalog }) {
     <SectionCard title="Gráfico de cruces">
       <div className="grid gap-4">
         <div className="grid gap-3 sm:grid-cols-3">
-          {select("Eje horizontal", x, setX)}
-          {select("Eje vertical", y, setY)}
+          <div className="grid content-start gap-2">
+            {select("Eje horizontal", x, setX)}
+            {x.startsWith("subject:") && (
+              <GradeRuleFields label="eje horizontal" grades={xGrades} onChange={setXGrades} />
+            )}
+          </div>
+          <div className="grid content-start gap-2">
+            {select("Eje vertical", y, setY)}
+            {y.startsWith("subject:") && <GradeRuleFields label="eje vertical" grades={yGrades} onChange={setYGrades} />}
+          </div>
           <label className="grid gap-1 text-sm font-medium">
             Grupo
             <select
@@ -111,9 +136,10 @@ export function CrossChartTab({ catalog }: { catalog: IndicatorDataCatalog }) {
           <>
             <ScatterSvg chart={chart} />
             <p className="text-xs text-muted-foreground">
-              {chart.points.length} {chart.points.length === 1 ? "alumno" : "alumnos"} con los dos datos. Las líneas
-              punteadas son los cortes de franja que configuró el colegio. Sin orden ni puntaje: pasá el cursor por un
-              punto para ver quién es.
+              {chart.points.length} {chart.points.length === 1 ? "alumno" : "alumnos"} con los dos datos.
+              {chart.x.cuts.length + chart.y.cuts.length > 0 &&
+                " Las líneas punteadas son los cortes de franja que configuró el colegio."}{" "}
+              Sin orden ni puntaje: pasá por un punto o tocalo para ver quién es.
             </p>
           </>
         )}
@@ -128,9 +154,14 @@ interface Range {
 }
 
 /** The axis range: from the data and the cuts, padded (as the prototype). */
+/** Where a value goes on its axis: a level's position, reversed (the best last). */
+function along(axis: ChartAxis, value: number): number {
+  return axis.kind === "level" ? -value : value
+}
+
 function rangeOf(axis: ChartAxis, values: number[]): Range {
   if (axis.kind === "level" && axis.levels.length > 0) {
-    const positions = axis.levels.map((level) => level.position)
+    const positions = axis.levels.map((level) => along(axis, level.position))
     return { min: Math.min(...positions) - 0.5, max: Math.max(...positions) + 0.5 }
   }
   const all = [...values, ...axis.cuts]
@@ -142,7 +173,7 @@ function rangeOf(axis: ChartAxis, values: number[]): Range {
 }
 
 function ticksOf(axis: ChartAxis, range: Range): { value: number; label: string }[] {
-  if (axis.kind === "level") return axis.levels.map((level) => ({ value: level.position, label: level.name }))
+  if (axis.kind === "level") return axis.levels.map((level) => ({ value: along(axis, level.position), label: level.name }))
   const step = (range.max - range.min) / 4
   return Array.from({ length: 5 }, (_, index) => {
     const value = range.min + step * index
@@ -153,7 +184,7 @@ function ticksOf(axis: ChartAxis, range: Range): { value: number; label: string 
 function pointTitle(point: ChartPoint, chart: ChartData): string {
   const part = (axis: ChartAxis, value: number, label: string | null, population: ChartPoint["x_population"]) => {
     const shown = axis.kind === "level" ? (label ?? "") : `${formatNumber(value)}${label ? ` (${label})` : ""}`
-    return `${axis.name ?? ""} ${shown}${population ? `, ${populationText(population)}` : ""}`
+    return `${axisName(axis)} ${shown}${population ? `, ${populationText(population)}` : ""}`
   }
   return [
     point.name,
@@ -161,6 +192,11 @@ function pointTitle(point: ChartPoint, chart: ChartData): string {
     part(chart.x, point.x, point.x_label, point.x_population),
     part(chart.y, point.y, point.y_label, point.y_population),
   ].join(" · ")
+}
+
+/** The axis's datum; a subject also says which grades it read. */
+function axisName(axis: ChartAxis): string {
+  return axis.type === "subject" && axis.grades ? `${axis.name ?? ""} (${gradesText(axis.grades)})` : (axis.name ?? "")
 }
 
 /**
@@ -171,15 +207,27 @@ function jitter(axis: ChartAxis, index: number): number {
   return axis.kind === "level" ? (((index * 37) % 7) - 3) * 0.06 : 0
 }
 
+/** A level name in two lines when it has two words or more, so five fit side by side. */
+function wrapLabel(label: string): [string, string | null] {
+  const space = label.indexOf(" ")
+  return space === -1 ? [label, null] : [label.slice(0, space), label.slice(space + 1)]
+}
+
 function ScatterSvg({ chart }: { chart: ChartData }) {
+  const [selected, setSelected] = useState<number | null>(null)
   if (chart.points.length === 0) {
     return <p className="text-sm text-muted-foreground">Ningún alumno tiene los dos datos todavía.</p>
   }
 
-  const xRange = rangeOf(chart.x, chart.points.map((point) => point.x))
-  const yRange = rangeOf(chart.y, chart.points.map((point) => point.y))
-  const toX = (value: number) => PAD + ((WIDTH - 2 * PAD) * (value - xRange.min)) / (xRange.max - xRange.min || 1)
-  const toY = (value: number) => HEIGHT - PAD - ((HEIGHT - 2 * PAD) * (value - yRange.min)) / (yRange.max - yRange.min || 1)
+  // Room for whole level names: on the left for the vertical axis, below for
+  // the horizontal one (IC1: the five names, whole).
+  const left = chart.y.kind === "level" ? 150 : PAD
+  const bottom = chart.x.kind === "level" ? PAD + 16 : PAD
+  const xRange = rangeOf(chart.x, chart.points.map((point) => along(chart.x, point.x)))
+  const yRange = rangeOf(chart.y, chart.points.map((point) => along(chart.y, point.y)))
+  const toX = (value: number) => left + ((WIDTH - left - PAD) * (value - xRange.min)) / (xRange.max - xRange.min || 1)
+  const toY = (value: number) => HEIGHT - bottom - ((HEIGHT - PAD - bottom) * (value - yRange.min)) / (yRange.max - yRange.min || 1)
+  const selectedPoint = selected === null ? null : chart.points[selected]
 
   return (
     <div className="overflow-x-auto">
@@ -191,19 +239,27 @@ function ScatterSvg({ chart }: { chart: ChartData }) {
         aria-label={`Gráfico de cruces: ${chart.x.name ?? ""} y ${chart.y.name ?? ""}`}
       >
         <rect
-          x={PAD}
+          x={left}
           y={PAD}
-          width={WIDTH - 2 * PAD}
-          height={HEIGHT - 2 * PAD}
+          width={WIDTH - left - PAD}
+          height={HEIGHT - PAD - bottom}
           className="fill-muted/30 stroke-border"
         />
-        {ticksOf(chart.x, xRange).map((tick) => (
-          <text key={`xt-${tick.value}`} x={toX(tick.value)} y={HEIGHT - PAD + 16} textAnchor="middle" fontSize="11" className="fill-muted-foreground">
-            {tick.label}
-          </text>
-        ))}
+        {ticksOf(chart.x, xRange).map((tick) => {
+          const [first, second] = chart.x.kind === "level" ? wrapLabel(tick.label) : [tick.label, null]
+          return (
+            <text key={`xt-${tick.value}`} x={toX(tick.value)} y={HEIGHT - bottom + 16} textAnchor="middle" fontSize="11" className="fill-muted-foreground">
+              <tspan x={toX(tick.value)}>{first}</tspan>
+              {second && (
+                <tspan x={toX(tick.value)} dy="13">
+                  {second}
+                </tspan>
+              )}
+            </text>
+          )
+        })}
         {ticksOf(chart.y, yRange).map((tick) => (
-          <text key={`yt-${tick.value}`} x={PAD - 6} y={toY(tick.value) + 4} textAnchor="end" fontSize="11" className="fill-muted-foreground">
+          <text key={`yt-${tick.value}`} x={left - 6} y={toY(tick.value) + 4} textAnchor="end" fontSize="11" className="fill-muted-foreground">
             {tick.label}
           </text>
         ))}
@@ -214,7 +270,7 @@ function ScatterSvg({ chart }: { chart: ChartData }) {
             x1={toX(cut)}
             x2={toX(cut)}
             y1={PAD}
-            y2={HEIGHT - PAD}
+            y2={HEIGHT - bottom}
             strokeDasharray="4 4"
             className="stroke-muted-foreground/60"
           />
@@ -225,38 +281,44 @@ function ScatterSvg({ chart }: { chart: ChartData }) {
             data-testid="band-cut"
             y1={toY(cut)}
             y2={toY(cut)}
-            x1={PAD}
+            x1={left}
             x2={WIDTH - PAD}
             strokeDasharray="4 4"
             className="stroke-muted-foreground/60"
           />
         ))}
-        <text x={WIDTH / 2} y={HEIGHT - 12} textAnchor="middle" fontSize="12" className="fill-muted-foreground">
-          {chart.x.name}
+        <text x={(left + WIDTH - PAD) / 2} y={HEIGHT - 8} textAnchor="middle" fontSize="12" className="fill-muted-foreground">
+          {axisName(chart.x)}
         </text>
         <text
           x={14}
-          y={HEIGHT / 2}
+          y={(PAD + HEIGHT - bottom) / 2}
           textAnchor="middle"
           fontSize="12"
-          transform={`rotate(-90 14 ${HEIGHT / 2})`}
+          transform={`rotate(-90 14 ${(PAD + HEIGHT - bottom) / 2})`}
           className="fill-muted-foreground"
         >
-          {chart.y.name}
+          {axisName(chart.y)}
         </text>
         {chart.points.map((point, index) => (
           <circle
             key={index}
             data-testid="chart-point"
-            cx={toX(point.x + jitter(chart.x, index))}
-            cy={toY(point.y + jitter(chart.y, index))}
-            r={5}
-            className="fill-primary/60 stroke-background"
+            cx={toX(along(chart.x, point.x) + jitter(chart.x, index))}
+            cy={toY(along(chart.y, point.y) + jitter(chart.y, index))}
+            r={6}
+            className={selected === index ? "cursor-pointer fill-primary stroke-background" : "cursor-pointer fill-primary/60 stroke-background"}
+            onClick={() => setSelected(selected === index ? null : index)}
           >
             <title>{pointTitle(point, chart)}</title>
           </circle>
         ))}
       </svg>
+      {selectedPoint && (
+        <p className="text-sm" data-testid="chart-point-name">
+          {pointTitle(selectedPoint, chart)}
+        </p>
+      )}
     </div>
   )
 }

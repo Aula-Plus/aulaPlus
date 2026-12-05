@@ -13,6 +13,11 @@ import type { Comment, CommentCategory, GroupTracking } from "@/types"
 import { CommentsPanel } from "./CommentsPanel"
 import { GroupAccommodationsSummary } from "./GroupAccommodationsSummary"
 import { GroupResourcesCard } from "@/features/resources/GroupResourcesCard"
+import {
+  GroupIndicatorsSection,
+  groupHasCrossingsContent,
+  useGroupIndicators,
+} from "@/features/indicators/GroupIndicatorsSection"
 import { GroupUpcomingSection } from "@/features/groups/GroupUpcomingSection"
 import { WORK_VIEW_ASSESSMENTS } from "@/features/my-work/myWorkApi"
 import { WorkListSection } from "@/features/my-work/WorkListSection"
@@ -23,14 +28,23 @@ import * as trackingApi from "./trackingApi"
 import type { CommentInput } from "./trackingApi"
 import { cn } from "@/lib/utils"
 
-type TabKey = "students" | "follow-up" | "comments" | "accommodations" | "program" | "evolution" | "resources"
+type TabKey =
+  | "students"
+  | "follow-up"
+  | "comments"
+  | "accommodations"
+  | "program"
+  | "evolution"
+  | "crossings"
+  | "resources"
 
 // Screen 03 of the living document, with the blocks that exist today (ClickUp
 // 1dfd3mc2wwy, Eitán 29/11/2026). «Programa y cobertura» shows «Próximas
 // clases» and, for Psicopedagogía and Dirección, every class and assessment of
 // the group with filters (ClickUp 1dfd3mc6fjv) until the coverage is built (Eitán 03/12; how the tab is arranged
-// then is still to be decided). «Cruces» is not built yet, so it is not shown
-// empty. Anything new on this screen goes inside a tab.
+// then is still to be decided). «Cruces» holds «Indicadores del grupo» and
+// shows only when there is something in it (Eitán, 05/12, ClickUp
+// 1dfd3mc4bgp). Anything new on this screen goes inside a tab.
 const TABS: { key: TabKey; label: string; param: string }[] = [
   { key: "students", label: "Alumnos", param: "alumnos" },
   { key: "follow-up", label: "Seguimiento", param: "seguimiento" },
@@ -38,6 +52,7 @@ const TABS: { key: TabKey; label: string; param: string }[] = [
   { key: "accommodations", label: "Ajustes activos", param: "ajustes" },
   { key: "program", label: "Programa y cobertura", param: "programa" },
   { key: "evolution", label: "Evolución", param: "evolucion" },
+  { key: "crossings", label: "Cruces", param: "cruces" },
   { key: "resources", label: "Recursos disponibles", param: "recursos" },
 ]
 
@@ -59,7 +74,12 @@ export function GroupTrackingPage() {
   const showSupportDot = isSchoolWideStaff(user)
 
   const [searchParams, setSearchParams] = useSearchParams()
-  const tab = tabFromParam(searchParams.get("solapa"))
+  const indicators = useGroupIndicators(groupId)
+  // Shown when it has something, or when loading it failed (so the failure is seen).
+  const showCrossings = groupHasCrossingsContent(indicators.data) || (indicators.error !== null && indicators.data === null)
+  const visibleTabs = TABS.filter((item) => item.key !== "crossings" || showCrossings)
+  const requestedTab = tabFromParam(searchParams.get("solapa"))
+  const tab = requestedTab === "crossings" && !showCrossings ? "students" : requestedTab
   const [tracking, setTracking] = useState<GroupTracking | null>(null)
   const [comments, setComments] = useState<Comment[] | null>(null)
   const [categories, setCategories] = useState<CommentCategory[]>([])
@@ -134,7 +154,7 @@ export function GroupTrackingPage() {
       <ClosedYearNotice group={group} />
 
       <div role="tablist" aria-label="Secciones del grupo" className="flex flex-wrap gap-1 border-b">
-        {TABS.map((item) => (
+        {visibleTabs.map((item) => (
           <button
             key={item.key}
             type="button"
@@ -231,6 +251,10 @@ export function GroupTrackingPage() {
               />
             )}
           </>
+        )}
+
+        {tab === "crossings" && (
+          <GroupIndicatorsSection data={indicators.data} error={indicators.error} onRetry={indicators.retry} />
         )}
 
         {tab === "evolution" && <GroupPerformanceChart groupId={group.id} studentCount={tracking.students.length} />}
