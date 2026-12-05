@@ -230,4 +230,51 @@ describe("TodayInCalendar", () => {
     expect(fetch).toHaveBeenCalledTimes(1)
     expect(screen.queryByText(/evaluaciones? hoy/)).not.toBeInTheDocument()
   })
+
+  it("reports how many dates of today it lists, nothing while loading", async () => {
+    vi.spyOn(calendarApi, "fetchCalendar").mockResolvedValue([item({ key: "class-1" }), item({ key: "class-2", id: 2 })])
+    const onCountChange = vi.fn()
+
+    render(
+      <MemoryRouter>
+        <TodayInCalendar user={teacher} onCountChange={onCountChange} />
+      </MemoryRouter>,
+    )
+
+    expect(onCountChange).toHaveBeenCalledWith(null)
+    await vi.waitFor(() => expect(onCountChange).toHaveBeenLastCalledWith(2))
+  })
+
+  it("reports the error when today's dates fail to load", async () => {
+    vi.spyOn(calendarApi, "fetchCalendar").mockRejectedValue(new Error("boom"))
+    const onCountChange = vi.fn()
+
+    render(
+      <MemoryRouter>
+        <TodayInCalendar user={teacher} onCountChange={onCountChange} />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText("No pudimos cargar tu calendario de hoy.")).toBeInTheDocument()
+    expect(onCountChange).toHaveBeenLastCalledWith("error")
+  })
+
+  it("does not count Psychopedagogy's total of assessments: it is a link, not a date", async () => {
+    vi.spyOn(preferencesApi, "fetchUserPreferences").mockResolvedValue({ show_today_assessments_total: true })
+    vi.spyOn(calendarApi, "fetchCalendar").mockImplementation(async (_from, _to, types) =>
+      types?.length === 1 && types[0] === "assessment"
+        ? [item({ key: "a-1", type: "assessment" }), item({ key: "a-2", type: "assessment" })]
+        : [item({ key: "meeting-1", type: "meeting" })],
+    )
+    const onCountChange = vi.fn()
+
+    render(
+      <MemoryRouter>
+        <TodayInCalendar user={psycho} onCountChange={onCountChange} />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText("2 evaluaciones hoy")).toBeInTheDocument()
+    expect(onCountChange).toHaveBeenLastCalledWith(1)
+  })
 })

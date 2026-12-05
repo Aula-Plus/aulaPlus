@@ -26,7 +26,14 @@ export function AlertsSection({
   compact = false,
   onAlertChanged,
   children,
-}: { compact?: boolean; onAlertChanged?: () => void; children?: ReactNode } = {}) {
+  onCountChange,
+}: {
+  compact?: boolean
+  onAlertChanged?: () => void
+  children?: ReactNode
+  /** The Inicio's «Alertas» tab: open alerts listed, `null` loading, `"error"` failed. */
+  onCountChange?: (count: number | null | "error") => void
+} = {}) {
   const headingId = useId()
   const [alerts, setAlerts] = useState<Alert[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -37,6 +44,10 @@ export function AlertsSection({
       .then(setAlerts)
       .catch(() => setError("No pudimos cargar tus alertas."))
   }, [])
+
+  useEffect(() => {
+    onCountChange?.(error ? "error" : alerts === null ? null : alerts.length)
+  }, [error, alerts, onCountChange])
 
   function replace(updated: Alert) {
     setAlerts((current) =>

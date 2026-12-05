@@ -13,9 +13,17 @@ import { fetchPendingAnnualReviews } from "./accommodationsPtpApi"
  * «Revisión anual» tab of «Ajustes y PTP». It is a projection of those
  * records (P01-DEC-02): with nothing pending, the row is not there.
  */
-export function AnnualReviewTask({ user }: { user: User }) {
+export function AnnualReviewTask({
+  user,
+  onCountChange,
+}: {
+  user: User
+  /** The Inicio's «Hoy» tab: 1 while the row is there, `null` loading, `"error"` failed. */
+  onCountChange?: (count: number | null | "error") => void
+}) {
   const allowed = canOpenAccommodationsInbox(user)
   const [count, setCount] = useState<number | null>(null)
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     if (!allowed) return
@@ -25,13 +33,17 @@ export function AnnualReviewTask({ user }: { user: User }) {
         if (!cancelled) setCount(value)
       },
       () => {
-        if (!cancelled) setCount(null)
+        if (!cancelled) setFailed(true)
       },
     )
     return () => {
       cancelled = true
     }
   }, [allowed])
+
+  useEffect(() => {
+    onCountChange?.(!allowed ? 0 : failed ? "error" : count === null ? null : count > 0 ? 1 : 0)
+  }, [allowed, failed, count, onCountChange])
 
   if (!allowed || !count) return null
 

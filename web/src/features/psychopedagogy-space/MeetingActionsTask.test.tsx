@@ -35,4 +35,26 @@ describe("MeetingActionsTask", () => {
     await vi.waitFor(() => expect(fetch).toHaveBeenCalled())
     expect(container).toBeEmptyDOMElement()
   })
+
+  it("reports how many actions are left, and one less when one is marked done", async () => {
+    vi.spyOn(spaceApi, "fetchMyMeetingActions").mockResolvedValue([action, { ...action, id: 4 }])
+    vi.spyOn(spaceApi, "completeMeetingAction").mockResolvedValue({ ...action, done: true })
+    const onCountChange = vi.fn()
+    render(<MeetingActionsTask onCountChange={onCountChange} />)
+
+    expect(onCountChange).toHaveBeenCalledWith(null)
+    await vi.waitFor(() => expect(onCountChange).toHaveBeenLastCalledWith(2))
+
+    await userEvent.click(screen.getAllByRole("button", { name: "Marcar hecha" })[0])
+
+    await vi.waitFor(() => expect(onCountChange).toHaveBeenLastCalledWith(1))
+  })
+
+  it("reports the error when the actions fail to load", async () => {
+    vi.spyOn(spaceApi, "fetchMyMeetingActions").mockRejectedValue(new Error("boom"))
+    const onCountChange = vi.fn()
+    render(<MeetingActionsTask onCountChange={onCountChange} />)
+
+    await vi.waitFor(() => expect(onCountChange).toHaveBeenLastCalledWith("error"))
+  })
 })

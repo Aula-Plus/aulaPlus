@@ -12,8 +12,14 @@ import { completeMeetingAction, fetchMyMeetingActions } from "./psychopedagogySp
  * does get the actions left to them; only the action's text and deadline and
  * the meeting's type and date reach them, never the rest of the sheet.
  */
-export function MeetingActionsTask() {
-  const [actions, setActions] = useState<MyMeetingAction[]>([])
+export function MeetingActionsTask({
+  onCountChange,
+}: {
+  /** The Inicio's «Hoy» tab: the actions left, `null` loading, `"error"` failed. */
+  onCountChange?: (count: number | null | "error") => void
+} = {}) {
+  const [actions, setActions] = useState<MyMeetingAction[] | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -23,7 +29,7 @@ export function MeetingActionsTask() {
         if (!cancelled) setActions(list)
       },
       () => {
-        if (!cancelled) setActions([])
+        if (!cancelled) setLoadFailed(true)
       },
     )
     return () => {
@@ -35,13 +41,17 @@ export function MeetingActionsTask() {
     setError(null)
     try {
       await completeMeetingAction(action.id)
-      setActions((current) => current.filter((item) => item.id !== action.id))
+      setActions((current) => (current ?? []).filter((item) => item.id !== action.id))
     } catch {
       setError("No pudimos marcarla hecha.")
     }
   }
 
-  if (actions.length === 0) return null
+  useEffect(() => {
+    onCountChange?.(loadFailed ? "error" : actions === null ? null : actions.length)
+  }, [loadFailed, actions, onCountChange])
+
+  if (!actions || actions.length === 0) return null
 
   return (
     <SectionCard title="Acciones de reuniones">

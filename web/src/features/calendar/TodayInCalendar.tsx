@@ -41,7 +41,18 @@ const STAFF_TYPES: readonly CalendarItemType[] = ["meeting", "period_closing", "
  * (a class without a time is listed without one); Psychopedagogy and Direction
  * get Hora | Qué | Dónde.
  */
-export function TodayInCalendar({ user }: { user: User }) {
+export function TodayInCalendar({
+  user,
+  onCountChange,
+}: {
+  user: User
+  /**
+   * The Inicio's «Hoy» tab number: the dates listed, `null` while loading,
+   * `"error"` if they failed. Psychopedagogy's assessments total is a link,
+   * not a date, so it does not count.
+   */
+  onCountChange?: (count: number | null | "error") => void
+}) {
   const headingId = useId()
   const teacher = isTeacher(user)
   // ClickUp 1dfd3mc4zpk: the total is Psychopedagogy's, shown by default and
@@ -83,6 +94,10 @@ export function TodayInCalendar({ user }: { user: User }) {
       active = false
     }
   }, [teacher, showsTotal, today])
+
+  useEffect(() => {
+    onCountChange?.(error ? "error" : items === null ? null : items.length)
+  }, [error, items, onCountChange])
 
   async function switchTotal(on: boolean) {
     setTotalOn(on)

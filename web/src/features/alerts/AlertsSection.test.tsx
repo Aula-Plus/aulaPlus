@@ -452,5 +452,33 @@ describe("AlertsSection", () => {
     expect(await screen.findByText(/Señal de dificultad — Social/)).toBeInTheDocument()
     expect(screen.getByText("3 señales de dificultad en Social")).toBeInTheDocument()
   })
+
+  it("reports how many open alerts it lists, nothing while loading", async () => {
+    vi.mocked(alertsApi.fetchMyAlerts).mockResolvedValue([newAlert, { ...newAlert, id: 11 }])
+    const onCountChange = vi.fn()
+
+    render(
+      <MemoryRouter>
+        <AlertsSection compact onCountChange={onCountChange} />
+      </MemoryRouter>,
+    )
+
+    expect(onCountChange).toHaveBeenCalledWith(null)
+    await waitFor(() => expect(onCountChange).toHaveBeenLastCalledWith(2))
+  })
+
+  it("reports the error when the alerts fail to load", async () => {
+    vi.mocked(alertsApi.fetchMyAlerts).mockRejectedValue(new Error("boom"))
+    const onCountChange = vi.fn()
+
+    render(
+      <MemoryRouter>
+        <AlertsSection compact onCountChange={onCountChange} />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText("No pudimos cargar tus alertas.")).toBeInTheDocument()
+    expect(onCountChange).toHaveBeenLastCalledWith("error")
+  })
 })
 

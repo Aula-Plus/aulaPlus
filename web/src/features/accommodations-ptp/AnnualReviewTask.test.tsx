@@ -40,4 +40,43 @@ describe("AnnualReviewTask", () => {
     expect(other.container).toBeEmptyDOMElement()
     expect(fetch).not.toHaveBeenCalled()
   })
+
+  it("reports one task while the row is there, none when it is not, and nothing while loading", async () => {
+    vi.spyOn(ptpApi, "fetchPendingAnnualReviews").mockResolvedValue(13)
+    const onCountChange = vi.fn()
+
+    render(
+      <MemoryRouter>
+        <AnnualReviewTask user={{ id: 1, name: "Laura", email: "l@escuela.test", roles: ["psychopedagogue"] }} onCountChange={onCountChange} />
+      </MemoryRouter>,
+    )
+
+    expect(onCountChange).toHaveBeenCalledWith(null)
+    await vi.waitFor(() => expect(onCountChange).toHaveBeenLastCalledWith(1))
+  })
+
+  it("reports no task for roles without the review", () => {
+    const onCountChange = vi.fn()
+
+    render(
+      <MemoryRouter>
+        <AnnualReviewTask user={{ id: 1, name: "Ana", email: "a@escuela.test", roles: ["teacher"] }} onCountChange={onCountChange} />
+      </MemoryRouter>,
+    )
+
+    expect(onCountChange).toHaveBeenLastCalledWith(0)
+  })
+
+  it("reports the error when the pending reviews fail to load", async () => {
+    vi.spyOn(ptpApi, "fetchPendingAnnualReviews").mockRejectedValue(new Error("boom"))
+    const onCountChange = vi.fn()
+
+    render(
+      <MemoryRouter>
+        <AnnualReviewTask user={{ id: 1, name: "Laura", email: "l@escuela.test", roles: ["psychopedagogue"] }} onCountChange={onCountChange} />
+      </MemoryRouter>,
+    )
+
+    await vi.waitFor(() => expect(onCountChange).toHaveBeenLastCalledWith("error"))
+  })
 })
