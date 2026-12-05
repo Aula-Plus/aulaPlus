@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import * as spaceApi from "./psychopedagogySpaceApi"
 import { MeetingActionsTask } from "./MeetingActionsTask"
@@ -10,6 +11,10 @@ const action = {
   due_on: "2026-11-27",
   done: false,
   meeting: { sheet_type_name: "Reunión de profesores", held_on: "2026-11-18" },
+}
+
+function httpError(status: number) {
+  return Object.assign(new Error(String(status)), { isAxiosError: true, response: { status, data: {} } })
 }
 
 describe("MeetingActionsTask", () => {
@@ -53,8 +58,35 @@ describe("MeetingActionsTask", () => {
   it("reports the error when the actions fail to load", async () => {
     vi.spyOn(spaceApi, "fetchMyMeetingActions").mockRejectedValue(new Error("boom"))
     const onCountChange = vi.fn()
-    render(<MeetingActionsTask onCountChange={onCountChange} />)
+    render(
+      <MemoryRouter>
+        <MeetingActionsTask onCountChange={onCountChange} />
+      </MemoryRouter>,
+    )
 
     await vi.waitFor(() => expect(onCountChange).toHaveBeenLastCalledWith("error"))
+  })
+
+  it("shows the shared error notice when the actions fail to load, and «Probar de nuevo» loads them again", async () => {
+    const fetch = vi
+      .spyOn(spaceApi, "fetchMyMeetingActions")
+      .mockRejectedValueOnce(httpError(500))
+      .mockResolvedValueOnce([action])
+    const onCountChange = vi.fn()
+    render(
+      <MemoryRouter>
+        <MeetingActionsTask onCountChange={onCountChange} />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByRole("heading", { name: "Acciones de reuniones" })).toBeInTheDocument()
+    expect(screen.getByRole("alert")).toHaveTextContent("Algo falló de nuestro lado.")
+
+    await userEvent.click(screen.getByRole("button", { name: "Probar de nuevo" }))
+
+    expect(await screen.findByText(action.description)).toBeInTheDocument()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledTimes(2)
+    await vi.waitFor(() => expect(onCountChange).toHaveBeenLastCalledWith(1))
   })
 })

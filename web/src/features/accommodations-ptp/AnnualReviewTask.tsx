@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { Link } from "react-router-dom"
 import { Button } from "@/components/ui/button"
+import { RequestErrorNotice } from "@/components/ui/request-error-notice"
 import { SectionCard } from "@/components/ui/section-card"
+import { describeRequestError, type RequestErrorInfo } from "@/lib/requestError"
 import { canOpenAccommodationsInbox } from "@/lib/permissions"
 import type { User } from "@/types"
 import { fetchPendingAnnualReviews } from "./accommodationsPtpApi"
@@ -11,7 +13,9 @@ import { fetchPendingAnnualReviews } from "./accommodationsPtpApi"
  * ClickUp 1dfd3mc4bgc): a single row with how many students with
  * accommodations in force still lack this school year's review, opening the
  * «Revisión anual» tab of «Ajustes y PTP». It is a projection of those
- * records (P01-DEC-02): with nothing pending, the row is not there.
+ * records (P01-DEC-02): with nothing pending, the row is not there. If it
+ * fails to load, the card shows the shared error notice with «Probar de nuevo»
+ * (reloading only this row), so the Inicio's «!» always has a message inside.
  */
 export function AnnualReviewTask({
   user,
@@ -23,7 +27,8 @@ export function AnnualReviewTask({
 }) {
   const allowed = canOpenAccommodationsInbox(user)
   const [count, setCount] = useState<number | null>(null)
-  const [failed, setFailed] = useState(false)
+  const [error, setError] = useState<RequestErrorInfo | null>(null)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     if (!allowed) return
@@ -32,20 +37,36 @@ export function AnnualReviewTask({
       (value) => {
         if (!cancelled) setCount(value)
       },
-      () => {
-        if (!cancelled) setFailed(true)
+      (err: unknown) => {
+        if (!cancelled) setError(describeRequestError(err))
       },
     )
     return () => {
       cancelled = true
     }
-  }, [allowed])
+  }, [allowed, attempt])
+
+  const retry = useCallback(() => {
+    setError(null)
+    setCount(null)
+    setAttempt((value) => value + 1)
+  }, [])
 
   useEffect(() => {
-    onCountChange?.(!allowed ? 0 : failed ? "error" : count === null ? null : count > 0 ? 1 : 0)
-  }, [allowed, failed, count, onCountChange])
+    onCountChange?.(!allowed ? 0 : error ? "error" : count === null ? null : count > 0 ? 1 : 0)
+  }, [allowed, error, count, onCountChange])
 
-  if (!allowed || !count) return null
+  if (!allowed) return null
+
+  if (error) {
+    return (
+      <SectionCard title="Tareas">
+        <RequestErrorNotice error={error} onRetry={retry} />
+      </SectionCard>
+    )
+  }
+
+  if (!count) return null
 
   return (
     <SectionCard title="Tareas">

@@ -163,7 +163,7 @@ function errorMessage(err: unknown): string {
 
 /**
  * Resolving is its own explicit action with a general conclusion (distinct
- * from "Entendido" on a notice), only for general responsibles and only once
+ * from «Marcar como leída» on a notice), only for general responsibles and only once
  * every stage is closed.
  */
 function ResolveSection({ detail, run }: { detail: ScheduledFollowUpDetail; run: RunAction }) {

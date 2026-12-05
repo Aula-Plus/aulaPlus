@@ -295,6 +295,29 @@ describe("DashboardPage", () => {
       expect(await screen.findByRole("tab", { name: "Hoy, no se pudo cargar" })).toHaveTextContent("!")
     })
 
+    it("never leaves «!» without a message: a failed task block shows the shared notice inside «Hoy», and «Probar de nuevo» reloads only that block", async () => {
+      emptyInbox()
+      const actions = vi
+        .spyOn(spaceApi, "fetchMyMeetingActions")
+        .mockRejectedValueOnce(Object.assign(new Error("500"), { isAxiosError: true, response: { status: 500, data: {} } }))
+        .mockResolvedValueOnce([])
+
+      renderPage()
+
+      expect(await screen.findByRole("tab", { name: "Hoy, no se pudo cargar" })).toHaveTextContent("!")
+      const today = screen.getByRole("tabpanel", { name: /^Hoy/ })
+      const notice = await within(today).findByRole("alert")
+      expect(notice).toHaveTextContent("Algo falló de nuestro lado.")
+      const calendarCalls = vi.mocked(calendarApi.fetchCalendar).mock.calls.length
+
+      await userEvent.click(within(notice).getByRole("button", { name: "Probar de nuevo" }))
+
+      await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument())
+      expect(actions).toHaveBeenCalledTimes(2)
+      expect(vi.mocked(calendarApi.fetchCalendar).mock.calls.length).toBe(calendarCalls)
+      expect(await screen.findByRole("tab", { name: "Hoy, 0 pendientes" })).toBeInTheDocument()
+    })
+
     it("moves with ‹ › and stops at the first and the last tab", async () => {
       emptyInbox()
 

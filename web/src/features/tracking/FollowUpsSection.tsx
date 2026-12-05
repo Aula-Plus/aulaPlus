@@ -21,7 +21,7 @@ import { useFollowUpsInbox, type FollowUpsInbox } from "./useFollowUpsInbox"
  *
  * Wording (PO review 14/10): "Pendientes" is every open follow-up; one past
  * its date is still pending and only carries a "Fuera de fecha" badge —
- * reaching the date never closes it. "Entendido" only marks the notice read
+ * reaching the date never closes it. «Marcar como leída» only marks the notice read
  * (and drops the sidebar unread count); it never resolves the follow-up.
  *
  * A section, not a page: its heading is an <h2> under the page's <h1>, and its
