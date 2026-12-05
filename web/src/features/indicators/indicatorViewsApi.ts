@@ -73,8 +73,8 @@ export interface GroupIndicator {
   bands: (ShownBand & { count: number })[]
   group_size: number
   students_with_data: number
-  /** «Puntos sin nombres», sorted by value; null when not chosen. */
-  points: number[] | null
+  /** Sorted by value; each with who it is, for hover and tap (R13). */
+  points: { value: number; student_id: number; name: string }[] | null
 }
 
 export interface GroupIndicators {

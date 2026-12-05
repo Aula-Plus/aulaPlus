@@ -64,13 +64,15 @@ import * as trackingApi from "./trackingApi"
 import { CrossingBadge } from "@/features/indicators/CrossingBadge"
 import { StudentCrossingsTab } from "@/features/indicators/StudentCrossingsTab"
 import { fetchStudentIndicators, type StudentIndicators } from "@/features/indicators/indicatorViewsApi"
+import { describeRequestError, type RequestErrorInfo } from "@/lib/requestError"
 import type { CommentInput, TeamSummaryInput } from "./trackingApi"
 
 type TabKey = "summary" | "evolution" | "adjustments" | "observations" | "assessments" | "documents" | "crossings"
 
 // Same seven tabs for every role (prototype screen 04); what changes is the
 // content. «Cruces» (ClickUp 1dfd3mc4bgp): a teacher only sees there the
-// indicators opened to teachers, never the readings — the server decides.
+// indicators opened to teachers, never the readings — the server decides —
+// and doesn't see the tab when none is open to them.
 const TABS: { key: TabKey; label: string }[] = [
   { key: "summary", label: "Resumen" },
   { key: "evolution", label: "Evolución" },
@@ -123,7 +125,17 @@ export function StudentTrackingPage() {
   // The «Cruces» tab and, for Psicopedagogía and Dirección, the subtle
   // crossing badge in the header (only they ever receive `crossings`).
   const [indicators, setIndicators] = useState<StudentIndicators | null>(null)
-  const [indicatorsError, setIndicatorsError] = useState(false)
+  const [indicatorsError, setIndicatorsError] = useState<RequestErrorInfo | null>(null)
+  const loadIndicators = useCallback(() => {
+    setIndicatorsError(null)
+    return fetchStudentIndicators(studentId)
+      .then(setIndicators)
+      .catch((failure: unknown) => setIndicatorsError(describeRequestError(failure)))
+  }, [studentId])
+  // A teacher with no indicator open to them doesn't get «Cruces» (Eitán,
+  // 05/12); it stays while loading fails, so the failure is seen.
+  const showCrossingsTab = !(indicators && indicators.crossings === null && indicators.indicators.length === 0)
+  const visibleTabs = TABS.filter((item) => item.key !== "crossings" || showCrossingsTab)
 
   const loadTracking = useCallback(() => {
     return trackingApi
@@ -154,14 +166,12 @@ export function StudentTrackingPage() {
       .fetchCommentCategories()
       .then(setCategories)
       .catch(() => setCategories([]))
-    fetchStudentIndicators(studentId)
-      .then(setIndicators)
-      .catch(() => setIndicatorsError(true))
+    loadIndicators()
     scheduledFollowUpsApi
       .fetchFollowUpCandidates(studentId)
       .then(setScopeCandidates)
       .catch(() => setScopeCandidates(undefined))
-  }, [loadTracking, loadComments, loadCommentShares, studentId])
+  }, [loadTracking, loadComments, loadCommentShares, loadIndicators, studentId])
 
   async function handleCreateComment(input: CommentInput) {
     await trackingApi.createStudentComment(studentId, input)
@@ -257,7 +267,7 @@ export function StudentTrackingPage() {
       <PrivateNotesSignal active={tracking.private_notes_signal} />
 
       <div role="tablist" aria-label="Secciones del perfil" className="flex flex-wrap gap-1 border-b">
-        {TABS.map((item) => (
+        {visibleTabs.map((item) => (
           <button
             key={item.key}
             type="button"
@@ -372,7 +382,7 @@ export function StudentTrackingPage() {
           </>
         )}
 
-        {tab === "crossings" && <StudentCrossingsTab data={indicators} error={indicatorsError} />}
+        {tab === "crossings" && <StudentCrossingsTab data={indicators} error={indicatorsError} onRetry={() => void loadIndicators()} />}
 
         {tab === "evolution" && (
           <StudentPerformanceChart

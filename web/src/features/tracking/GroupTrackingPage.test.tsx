@@ -10,6 +10,7 @@ import * as followUpsApi from "./scheduledFollowUpsApi"
 import * as resourcesApi from "@/features/resources/resourcesApi"
 import * as upcomingApi from "@/features/groups/upcomingApi"
 import * as myWorkApi from "@/features/my-work/myWorkApi"
+import * as indicatorViewsApi from "@/features/indicators/indicatorViewsApi"
 import type { GroupTracking, Role } from "@/types"
 
 const DOT = "Tiene ajuste vigente, PTP o acompañante"
@@ -65,6 +66,7 @@ describe("GroupTrackingPage", () => {
   beforeEach(() => {
     // Every block of every tab answers, so a tab that fails to render shows up.
     vi.spyOn(trackingApi, "fetchGroupComments").mockResolvedValue([])
+    vi.spyOn(indicatorViewsApi, "fetchGroupIndicators").mockResolvedValue({ school_year: 2026, indicators: [], crossings: null })
     vi.spyOn(trackingApi, "fetchCommentCategories").mockResolvedValue([])
     vi.spyOn(trackingApi, "fetchGroupAlerts").mockResolvedValue([])
     vi.spyOn(trackingApi, "fetchGroupAccommodationsSummary").mockResolvedValue([
@@ -224,6 +226,22 @@ describe("GroupTrackingPage", () => {
 
     expect(screen.getByRole("tab", { name: "Programa y cobertura" })).toHaveAttribute("aria-selected", "true")
     expect(await screen.findByText("Próximas evaluaciones")).toBeInTheDocument()
+  })
+
+  it("puts «Indicadores del grupo» inside «Cruces», shown only when there is something (Eitán, 05/12)", async () => {
+    vi.spyOn(trackingApi, "fetchGroupTracking").mockResolvedValue(tracking())
+    vi.spyOn(indicatorViewsApi, "fetchGroupIndicators").mockResolvedValue({
+      school_year: 2026,
+      indicators: [],
+      crossings: { students_count: 2, readings: [{ id: 2, name: "Lectura baja", count: 2 }] },
+    })
+
+    renderPage("director", "/clases/1/seguimiento?solapa=cruces")
+
+    await screen.findByText("Perfil del grupo — 3° A")
+    expect(await screen.findByRole("tab", { name: "Cruces" })).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByRole("heading", { name: "Indicadores del grupo" })).toBeInTheDocument()
+    expect(screen.getByTestId("group-crossings-count")).toHaveTextContent("2 alumnos cumplen")
   })
 
   it("opens the tab named in the link (?solapa=programa)", async () => {

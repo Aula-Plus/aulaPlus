@@ -65,6 +65,15 @@ export interface DataSource {
   levels: ScaleLevel[]
   taken_every_year?: boolean
   in_cross_chart?: boolean
+  /** What of this datum is closed to teachers (R9): «+ Docentes» doesn't open it. */
+  closed_for_teachers?: ClosedForTeachers[]
+}
+
+export interface ClosedForTeachers {
+  type: "screening" | "subject" | "external" | "indicator" | "unknown"
+  id: number
+  name: string
+  reason: "screening_hidden" | "grades_hidden"
 }
 
 export interface AssessmentOption {

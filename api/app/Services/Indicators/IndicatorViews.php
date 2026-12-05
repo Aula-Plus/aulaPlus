@@ -6,12 +6,15 @@ use App\Enums\CrossingOperator;
 use App\Enums\IndicatorCalculation;
 use App\Enums\IndicatorDisplayPlace;
 use App\Enums\IndicatorSourceType;
+use App\Enums\Role;
 use App\Models\Crossing;
 use App\Models\Group;
 use App\Models\Indicator;
 use App\Models\OfficialScaleLevel;
 use App\Models\Student;
 use App\Models\User;
+use App\Services\GradeAccessRule;
+use App\Services\StudentGradeAccess;
 use App\Support\Tenancy;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -29,10 +32,14 @@ use Illuminate\Support\Facades\DB;
  * - the crossings (readings, the badge, the group counts):
  *   CrossingPolicy::viewReadings — never a teacher.
  *
- * Red line of screen 30: nothing here orders students or puts a score next to
- * a name in a group view. The group gets counts per band and points without
- * names (sorted by value, so the order says nothing about who); a student's
- * own value only goes to that student's file. Values are never logged.
+ * Red line of screen 30: nothing here lists students ordered by score. The
+ * group gets counts per band and, when chosen, its points; each point carries
+ * its student so whoever sees the indicator sees where each one falls on hover
+ * or tap (Eitán, 04/12) — a point on a line, not a ranking. A student file
+ * only gets that student's own value. Values are never logged.
+ *
+ * A teacher only gets an indicator whose every datum is already open to them
+ * (IndicatorSourceAccess, Eitán 05/12).
  */
 class IndicatorViews
 {
@@ -74,11 +81,15 @@ class IndicatorViews
      * @param  list<string>  $places
      * @return Collection<int, Indicator>
      */
-    public function visibleIndicators(User $user, array $places): Collection
+    public function visibleIndicators(User $user, array $places, ?GradeAccessRule $rule = null): Collection
     {
+        $access = new IndicatorSourceAccess;
+
         return Indicator::query()->orderBy('name')->get()
             ->filter(fn (Indicator $indicator): bool => array_intersect($indicator->display_places ?? [], $places) !== []
-                && $user->can('viewResults', $indicator))
+                && $user->can('viewResults', $indicator)
+                // «+ Docentes» never opens a datum closed elsewhere (R8).
+                && ($rule === null || $user->hasAnyRole(Role::schoolWideValues()) || $access->teacherSeesAll($indicator, $rule)))
             ->values();
     }
 
@@ -92,7 +103,9 @@ class IndicatorViews
     {
         $entry = $this->data->roster()[$student->id] ?? null;
 
-        return $this->visibleIndicators($user, self::profilePlaces())
+        $rule = app(StudentGradeAccess::class)->forStudent($user, $student);
+
+        return $this->visibleIndicators($user, self::profilePlaces(), $rule)
             ->map(fn (Indicator $indicator): array => $this->studentIndicator($indicator, $student, $entry))
             ->all();
     }
@@ -109,14 +122,26 @@ class IndicatorViews
         $data = $this->dataFor((int) $group->school_year);
         $members = $this->groupMembers($group, $data);
 
-        return $this->visibleIndicators($user, self::groupPlaces())
-            ->map(function (Indicator $indicator) use ($data, $members): array {
+        $rule = app(StudentGradeAccess::class)->forGroup($user, $group);
+        $roster = $data->roster();
+
+        return $this->visibleIndicators($user, self::groupPlaces(), $rule)
+            ->map(function (Indicator $indicator) use ($data, $members, $roster): array {
                 $places = $this->placesIn($indicator, self::groupPlaces());
                 $values = array_intersect_key($data->values(IndicatorSourceType::Indicator->value, $indicator->id), $members);
                 $counts = array_count_values(array_filter(array_column($values, 'band')));
-                $numbers = array_map(static fn (array $datum): float => (float) $datum['value'], array_values($values));
-                // By value: an order that says nothing about who is who.
-                sort($numbers);
+                // Each point with its student, so whoever sees the indicator
+                // sees where each one falls on hover or tap (Eitán, 04/12;
+                // R13). Sorted by value: not a ranking, and never logged.
+                $points = [];
+                foreach ($values as $studentId => $datum) {
+                    $points[] = [
+                        'value' => (float) $datum['value'],
+                        'student_id' => (int) $studentId,
+                        'name' => (string) ($roster[$studentId]['name'] ?? ''),
+                    ];
+                }
+                usort($points, static fn (array $a, array $b): int => $a['value'] <=> $b['value']);
 
                 return [
                     'id' => $indicator->id,
@@ -130,7 +155,7 @@ class IndicatorViews
                     ], array_values($indicator->bands ?? [])),
                     'group_size' => count($members),
                     'students_with_data' => count($values),
-                    'points' => in_array(IndicatorDisplayPlace::GroupPoints->value, $places, true) ? $numbers : null,
+                    'points' => in_array(IndicatorDisplayPlace::GroupPoints->value, $places, true) ? $points : null,
                 ];
             })
             ->all();

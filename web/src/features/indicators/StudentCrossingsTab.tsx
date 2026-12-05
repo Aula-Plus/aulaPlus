@@ -1,3 +1,5 @@
+import { RequestErrorNotice } from "@/components/ui/request-error-notice"
+import type { RequestErrorInfo } from "@/lib/requestError"
 import { Link } from "react-router-dom"
 import { ChartScatter } from "lucide-react"
 import { EmptyState } from "@/components/ui/empty-state"
@@ -16,9 +18,17 @@ import { formatNumber, populationText, readingRuleText } from "./indicatorText"
  * the indicators with «+ Docentes» and `crossings: null`, so the readings
  * block is not even rendered for them. No reading is written by the AI.
  */
-export function StudentCrossingsTab({ data, error }: { data: StudentIndicators | null; error: boolean }) {
-  if (error) {
-    return <p className="text-sm text-destructive">No pudimos cargar los indicadores del alumno.</p>
+export function StudentCrossingsTab({
+  data,
+  error,
+  onRetry,
+}: {
+  data: StudentIndicators | null
+  error: RequestErrorInfo | null
+  onRetry: () => void
+}) {
+  if (error && !data) {
+    return <RequestErrorNotice error={error} message="No pudimos cargar los indicadores del alumno." onRetry={onRetry} />
   }
   if (!data) {
     return <p className="text-sm text-muted-foreground">Cargando…</p>

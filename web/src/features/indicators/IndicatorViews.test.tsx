@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthContext, type AuthContextValue } from "@/features/auth/AuthContext"
 import type { Role } from "@/types"
 import { CrossingBadge } from "./CrossingBadge"
-import { GroupIndicatorsSection } from "./GroupIndicatorsSection"
+import { GroupIndicatorsSection, groupHasCrossingsContent, useGroupIndicators } from "./GroupIndicatorsSection"
 import * as api from "./indicatorsApi"
 import { IndicatorsPage } from "./IndicatorsPage"
 import * as views from "./indicatorViewsApi"
@@ -83,7 +83,7 @@ afterEach(() => {
 
 describe("StudentCrossingsTab", () => {
   it("shows Psicopedagogía the reading with the rule that held and each indicator as the school chose", () => {
-    render(withAuth("psychopedagogue", <StudentCrossingsTab data={staffData} error={false} />))
+    render(withAuth("psychopedagogue", <StudentCrossingsTab data={staffData} error={null} onRetry={() => {}} />))
 
     expect(screen.getByRole("heading", { name: "Lecturas que se cumplen" })).toBeInTheDocument()
     expect(screen.getByText("«El equipo mira la lectura de cerca.»")).toBeInTheDocument()
@@ -108,7 +108,7 @@ describe("StudentCrossingsTab", () => {
 
   it("never renders readings for a teacher, who only gets what was opened to teachers", () => {
     const { rerender } = render(
-      withAuth("teacher", <StudentCrossingsTab data={{ indicators: [], crossings: null }} error={false} />),
+      withAuth("teacher", <StudentCrossingsTab data={{ indicators: [], crossings: null }} error={null} onRetry={() => {}} />),
     )
     expect(screen.queryByRole("heading", { name: "Lecturas que se cumplen" })).not.toBeInTheDocument()
     expect(screen.getByText(/todavía no abrieron ningún indicador a los docentes/)).toBeInTheDocument()
@@ -118,7 +118,7 @@ describe("StudentCrossingsTab", () => {
         "teacher",
         <StudentCrossingsTab
           data={{ indicators: [{ ...reading, display_places: ["profile_band"] }], crossings: null }}
-          error={false}
+          error={null} onRetry={() => {}}
         />,
       ),
     )
@@ -133,7 +133,7 @@ describe("StudentCrossingsTab", () => {
         "director",
         <StudentCrossingsTab
           data={{ indicators: [{ ...reading, value: null, band: null, group_range: null, bell: null, timeline: [] }], crossings: [] }}
-          error={false}
+          error={null} onRetry={() => {}}
         />,
       ),
     )
@@ -141,6 +141,13 @@ describe("StudentCrossingsTab", () => {
     expect(screen.getByText("Hoy no se cumple ninguna lectura del colegio.")).toBeInTheDocument()
   })
 })
+
+/** As the group profile uses it: shown only when there is something, or when it failed. */
+function GroupCrossings({ groupId }: { groupId: number }) {
+  const { data, error, retry } = useGroupIndicators(groupId)
+  if (!groupHasCrossingsContent(data) && !(error && !data)) return null
+  return <GroupIndicatorsSection data={data} error={error} onRetry={retry} />
+}
 
 describe("GroupIndicatorsSection", () => {
   const groupData: views.GroupIndicators = {
@@ -159,15 +166,20 @@ describe("GroupIndicatorsSection", () => {
         ],
         group_size: 4,
         students_with_data: 4,
-        points: [20, 30, 35, 80],
+        points: [
+          { value: 20, student_id: 11, name: "Ana Pérez" },
+          { value: 30, student_id: 12, name: "Bruno Díaz" },
+          { value: 35, student_id: 13, name: "Carla Suárez" },
+          { value: 80, student_id: 14, name: "Diego Ruiz" },
+        ],
       },
     ],
     crossings: { students_count: 3, readings: [{ id: 2, name: "Lectura baja", count: 3 }] },
   }
 
-  it("shows bars per band, points without names and only the count of crossings", async () => {
+  it("shows bars per band, points with who each one is on tap and only the count of crossings", async () => {
     vi.spyOn(views, "fetchGroupIndicators").mockResolvedValue(groupData)
-    render(withAuth("psychopedagogue", <GroupIndicatorsSection groupId={1} />))
+    render(withAuth("psychopedagogue", <GroupCrossings groupId={1} />))
 
     expect(await screen.findByRole("heading", { name: "Indicadores del grupo" })).toBeInTheDocument()
     expect(screen.getByTestId("group-crossings-count")).toHaveTextContent(
@@ -176,20 +188,59 @@ describe("GroupIndicatorsSection", () => {
     expect(screen.getByRole("img", { name: /alumnos por franja/ })).toBeInTheDocument()
     expect(screen.getAllByTestId("group-point")).toHaveLength(4)
     expect(screen.getByText("4 de 4 alumnos con dato")).toBeInTheDocument()
+    // Hover says who (title) and tap too (Eitán, 04/12).
+    expect(screen.getByLabelText("Bruno Díaz")).toBeInTheDocument()
+    await userEvent.click(screen.getAllByTestId("group-point")[3])
+    expect(screen.getByTestId("group-point-name")).toHaveTextContent("Diego Ruiz")
     // No badge in the group profile.
     expect(screen.queryByText(/^Cruce/)).not.toBeInTheDocument()
   })
 
   it("renders nothing for a teacher with nothing opened, and no crossing count ever", async () => {
     const fetch = vi.spyOn(views, "fetchGroupIndicators").mockResolvedValue({ school_year: 2026, indicators: [], crossings: null })
-    const { container } = render(withAuth("teacher", <GroupIndicatorsSection groupId={1} />))
+    const { container } = render(withAuth("teacher", <GroupCrossings groupId={1} />))
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(1))
     expect(container).toBeEmptyDOMElement()
 
     fetch.mockResolvedValue({ ...groupData, crossings: null })
-    render(withAuth("teacher", <GroupIndicatorsSection groupId={2} />))
+    render(withAuth("teacher", <GroupCrossings groupId={2} />))
     expect(await screen.findByRole("heading", { name: "Indicadores del grupo" })).toBeInTheDocument()
     expect(screen.queryByTestId("group-crossings-count")).not.toBeInTheDocument()
+  })
+})
+
+describe("GroupIndicatorsSection failure", () => {
+  it("shows the failure and tries again", async () => {
+    const fetch = vi
+      .spyOn(views, "fetchGroupIndicators")
+      .mockRejectedValueOnce({ isAxiosError: true, response: { status: 500, data: {} } })
+      .mockResolvedValue({
+        school_year: 2026,
+        indicators: [],
+        crossings: { students_count: 0, readings: [{ id: 2, name: "Lectura baja", count: 0 }] },
+      })
+    render(withAuth("director", <GroupCrossings groupId={1} />))
+
+    expect(await screen.findByText("No pudimos cargar los indicadores del grupo.")).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "Probar de nuevo" }))
+    expect(await screen.findByTestId("group-crossings-count")).toBeInTheDocument()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("StudentCrossingsTab failure", () => {
+  it("shows the failure with «Probar de nuevo»", async () => {
+    const onRetry = vi.fn()
+    render(
+      withAuth(
+        "teacher",
+        <StudentCrossingsTab data={null} error={{ kind: "server", status: 500, fieldErrors: {} }} onRetry={onRetry} />,
+      ),
+    )
+    expect(screen.getByText("No pudimos cargar los indicadores del alumno.")).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "Probar de nuevo" }))
+    expect(onRetry).toHaveBeenCalled()
   })
 })
 

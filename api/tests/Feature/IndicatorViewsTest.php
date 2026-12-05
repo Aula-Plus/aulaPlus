@@ -109,8 +109,17 @@ it('shows Psicopedagogía every profile indicator with what each display needs, 
 });
 
 it('gives a teacher only the indicators with «+ Docentes», never a crossing', function () {
-    ['teacher' => $teacher, 'studentsA' => $studentsA, 'a' => $a, 'open' => $open] = viewsScenario();
+    ['teacher' => $teacher, 'studentsA' => $studentsA, 'a' => $a, 'open' => $open, 'reading' => $reading] = viewsScenario();
     Sanctum::actingAs($teacher);
+
+    // The screening has «lo ven los docentes» off: «+ Docentes» doesn't open
+    // it (Eitán, 05/12, 1A), so the teacher gets no score of it anywhere.
+    $closed = $this->getJson("/api/v1/students/{$studentsA[0]->id}/indicators")->assertOk()
+        ->assertJsonCount(0, 'data.indicators');
+    expect($closed->getContent())->not->toContain('"value"');
+    $this->getJson("/api/v1/groups/{$a->id}/indicators")->assertOk()->assertJsonCount(0, 'data.indicators');
+
+    $reading->update(['teacher_visible' => true]);
 
     $student = $this->getJson("/api/v1/students/{$studentsA[0]->id}/indicators")->assertOk()
         ->assertJsonCount(1, 'data.indicators')
@@ -129,7 +138,7 @@ it('gives a teacher only the indicators with «+ Docentes», never a crossing', 
     $this->getJson('/api/v1/crossings/matches')->assertForbidden();
 });
 
-it('shows the group bars per band and points without names, and only a count of crossings', function () {
+it('shows the group bars per band and points with who each one is, and only a count of crossings', function () {
     ['director' => $director, 'a' => $a, 'studentsA' => $studentsA, 'staffOnly' => $staffOnly, 'crossing' => $crossing] = viewsScenario();
     Sanctum::actingAs($director);
 
@@ -143,14 +152,65 @@ it('shows the group bars per band and points without names, and only a count of 
         ->assertJsonPath('data.indicators.1.bands.0.count', 3)
         ->assertJsonPath('data.indicators.1.bands.1.count', 0)
         ->assertJsonPath('data.indicators.1.bands.2.count', 1)
-        // Sorted by value: the order says nothing about who.
-        ->assertJsonPath('data.indicators.1.points', [20, 30, 35, 80])
         ->assertJsonPath('data.crossings', ['students_count' => 3, 'readings' => [['id' => $crossing->id, 'name' => 'Lectura baja', 'count' => 3]]]);
 
-    foreach ($studentsA as $student) {
-        expect($response->getContent())->not->toContain($student->full_name)
-            ->not->toContain('"student_id"');
-    }
+    // Sorted by value, each with who it is, for hover and tap (Eitán, 04/12).
+    expect($response->json('data.indicators.1.points'))->toBe([
+        ['value' => 20, 'student_id' => $studentsA[0]->id, 'name' => $studentsA[0]->full_name],
+        ['value' => 30, 'student_id' => $studentsA[1]->id, 'name' => $studentsA[1]->full_name],
+        ['value' => 35, 'student_id' => $studentsA[2]->id, 'name' => $studentsA[2]->full_name],
+        ['value' => 80, 'student_id' => $studentsA[3]->id, 'name' => $studentsA[3]->full_name],
+    ]);
+});
+
+it('keeps from a teacher an indicator over grades of a subject they do not teach while the school hides them', function () {
+    ['teacher' => $teacher, 'studentsA' => $studentsA, 'a' => $a, 'school' => $school] = viewsScenario();
+    $other = Subject::factory()->create(['school_id' => $school->id, 'name' => 'Matemática']);
+    $own = $a->teachers()->whereKey($teacher->id)->value('group_teacher.subject_id');
+    $foreign = Indicator::factory()->create([
+        'school_id' => $school->id, 'name' => 'Matemática del año', 'inputs' => [['type' => 'subject', 'id' => $other->id]],
+        'display_places' => ['profile_band', 'group_band_bars'], 'teacher_visible' => true,
+    ]);
+    $mine = Indicator::factory()->create([
+        'school_id' => $school->id, 'name' => 'Mi materia', 'inputs' => [['type' => 'subject', 'id' => $own]],
+        'display_places' => ['profile_band'], 'teacher_visible' => true,
+    ]);
+    // Built from the closed one: closed as well.
+    Indicator::factory()->create([
+        'school_id' => $school->id, 'name' => 'Sobre Matemática', 'inputs' => [['type' => 'indicator', 'id' => $foreign->id]],
+        'display_places' => ['profile_band'], 'teacher_visible' => true,
+    ]);
+    Sanctum::actingAs($teacher);
+
+    $this->getJson("/api/v1/students/{$studentsA[0]->id}/indicators")->assertOk()
+        ->assertJsonCount(1, 'data.indicators')
+        ->assertJsonPath('data.indicators.0.id', $mine->id);
+    $this->getJson("/api/v1/groups/{$a->id}/indicators")->assertOk()->assertJsonCount(0, 'data.indicators');
+
+    // Direction opens every subject live: the teacher sees all three.
+    $school->update(['grades_visibility' => 'all_live']);
+    $this->getJson("/api/v1/students/{$studentsA[0]->id}/indicators")->assertOk()->assertJsonCount(3, 'data.indicators');
+
+    // Closed again: they stop showing.
+    $school->update(['grades_visibility' => 'all_periodic']);
+    $this->getJson("/api/v1/students/{$studentsA[0]->id}/indicators")->assertOk()->assertJsonCount(1, 'data.indicators');
+});
+
+it('tells whoever builds an indicator which datum is closed to teachers', function () {
+    ['psycho' => $psycho, 'reading' => $reading] = viewsScenario();
+    Sanctum::actingAs($psycho);
+
+    $sources = collect($this->getJson('/api/v1/indicator-data')->assertOk()->json('data.sources'));
+    $screening = $sources->firstWhere(fn (array $source) => $source['type'] === 'screening' && $source['id'] === $reading->id);
+    expect($screening['closed_for_teachers'])->toBe([
+        ['type' => 'screening', 'id' => $reading->id, 'name' => 'Comprensión lectora', 'reason' => 'screening_hidden'],
+    ]);
+    $indicator = $sources->firstWhere('name', 'Lectura');
+    expect($indicator['closed_for_teachers'][0]['reason'])->toBe('screening_hidden');
+
+    $reading->update(['teacher_visible' => true]);
+    $sources = collect($this->getJson('/api/v1/indicator-data')->assertOk()->json('data.sources'));
+    expect($sources->firstWhere('name', 'Comprensión lectora')['closed_for_teachers'])->toBe([]);
 });
 
 it('lists who reaches a crossing for the badge, only for Psicopedagogía and Dirección', function () {
@@ -183,7 +243,7 @@ it('draws the line over time with each year read with its own data', function ()
     // Last year's group shows how it ended, with last year's take.
     $this->getJson("/api/v1/groups/{$last->id}/indicators")->assertOk()
         ->assertJsonPath('data.school_year', $year - 1)
-        ->assertJsonPath('data.indicators.1.points', [50])
+        ->assertJsonPath('data.indicators.1.points.0.value', 50)
         ->assertJsonPath('data.indicators.1.students_with_data', 1);
 });
 

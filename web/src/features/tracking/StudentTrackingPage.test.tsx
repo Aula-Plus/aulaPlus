@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { AxiosError } from "axios"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
@@ -994,8 +994,10 @@ describe("StudentTrackingPage", () => {
 
     renderPage("teacher")
 
-    // Six tabs plus «Cruces» (ClickUp 1dfd3mc4bgp), the same for every role.
-    expect(await screen.findAllByRole("tab")).toHaveLength(7)
+    // Six tabs; «Cruces» (ClickUp 1dfd3mc4bgp) is left out for a teacher with
+    // no indicator open to them (Eitán, 05/12).
+    expect(await screen.findAllByRole("tab")).toHaveLength(6)
+    expect(screen.queryByRole("tab", { name: "Cruces" })).not.toBeInTheDocument()
     expect(screen.getByText("Buena comprensión oral.")).toBeInTheDocument()
     // The old big "Ajustes vigentes"/"Barreras activas" stat cards are gone.
     expect(screen.queryByText("Barreras activas")).not.toBeInTheDocument()
@@ -1253,11 +1255,37 @@ describe("StudentTrackingPage", () => {
     unmount()
 
     fetch.mockResolvedValue({ indicators: [], crossings: null })
+    const teacherPage = renderPage("teacher")
+    await screen.findAllByRole("tab")
+    await waitFor(() => expect(screen.queryByRole("tab", { name: "Cruces" })).not.toBeInTheDocument())
+    expect(screen.queryByRole("button", { name: /lectura del colegio/ })).not.toBeInTheDocument()
+    teacherPage.unmount()
+
+    // With one indicator opened to teachers, the tab is there, without readings.
+    fetch.mockResolvedValue({
+      indicators: [
+        {
+          id: 5,
+          name: "Lectura",
+          calculation: "raw",
+          display_places: ["profile_band"],
+          school_year: 2026,
+          value: 40,
+          band: null,
+          bands: [],
+          scale: { min: 0, max: 100 },
+          population: null,
+          group_range: null,
+          bell: null,
+          timeline: null,
+        },
+      ],
+      crossings: null,
+    })
     renderPage("teacher")
     await openTab("Cruces")
-    expect(screen.queryByRole("button", { name: /lectura del colegio/ })).not.toBeInTheDocument()
     expect(screen.queryByRole("heading", { name: "Lecturas que se cumplen" })).not.toBeInTheDocument()
-    expect(await screen.findByText(/todavía no abrieron ningún indicador a los docentes/)).toBeInTheDocument()
+    expect(await screen.findByRole("article", { name: "Lectura" })).toBeInTheDocument()
   })
 })
 

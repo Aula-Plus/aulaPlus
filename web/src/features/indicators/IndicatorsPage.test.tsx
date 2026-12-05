@@ -305,6 +305,75 @@ describe("IndicatorsPage", () => {
   })
 })
 
+describe("IndicatorsPage · answers of 05/12", () => {
+  beforeEach(() => {
+    vi.spyOn(api, "fetchIndicatorData").mockResolvedValue({
+      ...catalog,
+      sources: catalog.sources.map((source) =>
+        source.type === "screening"
+          ? { ...source, closed_for_teachers: [{ type: "screening", id: 9, name: "Comprensión lectora", reason: "screening_hidden" }] }
+          : source,
+      ),
+    })
+    vi.spyOn(api, "fetchCrossings").mockResolvedValue([])
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it("says, when «+ Docentes» is on, which datum is closed and where it opens", async () => {
+    vi.spyOn(api, "fetchIndicators").mockResolvedValue([])
+    renderPage("psychopedagogue", "/indicadores-y-cruces?solapa=indicadores")
+
+    await userEvent.click(await screen.findByRole("button", { name: "Nuevo indicador" }))
+    await userEvent.click(screen.getByRole("button", { name: "Agregar dato" }))
+    expect(screen.queryByTestId("closed-for-teachers")).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "+ Docentes" }))
+    const notice = screen.getByTestId("closed-for-teachers")
+    expect(notice).toHaveTextContent("El screening «Comprensión lectora» no tiene prendido «lo ven los docentes»")
+    expect(within(notice).getByRole("link", { name: "Screenings" })).toHaveAttribute("href", "/pruebas-de-sondeo/tipos")
+  })
+
+  it("draws levels with «Avance destacado» right and up, whole names, and who a point is on tap", async () => {
+    const levels = ["Avance destacado", "Avance satisfactorio", "Avance suficiente", "Avance mínimo", "Avance inicial"].map(
+      (name, index) => ({ id: index + 1, name, position: index + 1 }),
+    )
+    const axis = (id: number, name: string) => ({
+      type: "subject" as const,
+      id,
+      name,
+      kind: "level" as const,
+      scale: null,
+      cuts: [],
+      bands: [],
+      levels,
+    })
+    vi.spyOn(api, "fetchChart").mockResolvedValue({
+      x: axis(3, "Lengua"),
+      y: axis(4, "Matemática"),
+      points: [
+        { name: "Lucía Pereyra", group_name: "5.°A", x: 1, x_label: "Avance destacado", x_population: null, y: 1, y_label: "Avance destacado", y_population: null },
+        { name: "Sofía Ramírez", group_name: "5.°A", x: 5, x_label: "Avance inicial", x_population: null, y: 5, y_label: "Avance inicial", y_population: null },
+      ],
+    } as unknown as Awaited<ReturnType<typeof api.fetchChart>>)
+    renderPage("director", "/indicadores-y-cruces?solapa=grafico")
+
+    const [best, lowest] = await screen.findAllByTestId("chart-point")
+    expect(Number(best.getAttribute("cx"))).toBeGreaterThan(Number(lowest.getAttribute("cx")))
+    expect(Number(best.getAttribute("cy"))).toBeLessThan(Number(lowest.getAttribute("cy")))
+    // The vertical names are whole, the horizontal ones in two lines.
+    expect(screen.getAllByText("Avance satisfactorio").length).toBeGreaterThan(0)
+    expect(screen.getAllByText("satisfactorio").length).toBeGreaterThan(0)
+    // No band cuts: no sentence about dotted lines.
+    expect(screen.queryByText(/líneas punteadas/)).not.toBeInTheDocument()
+
+    await userEvent.click(best)
+    expect(screen.getByTestId("chart-point-name")).toHaveTextContent("Lucía Pereyra · 5.°A")
+  })
+})
+
 describe("IndicatorsPage · follow-ups of 17/11", () => {
   const external: api.DataSource = {
     type: "external",

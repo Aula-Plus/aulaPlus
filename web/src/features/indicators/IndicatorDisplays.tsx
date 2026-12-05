@@ -1,3 +1,4 @@
+import { useState } from "react"
 import type { ScreeningColor } from "@/types"
 import { cn } from "@/lib/utils"
 import type { Scale } from "./indicatorsApi"
@@ -211,28 +212,52 @@ export function BandBars({ bands, label }: { bands: { name: string; color: Scree
  * values come sorted by value, so the dots carry no order of who is who; the
  * small vertical offset only keeps equal values apart.
  */
+/**
+ * One point per student. With `names`, each point says who it is on hover
+ * and on tap (tablet and phone have no hover): where each one falls, not a
+ * ranking (Eitán, 04/12).
+ */
 export function DotStrip({
   values,
   bands,
   scale,
   label,
+  names,
 }: {
   values: number[]
   bands: DrawnBand[]
   scale: Scale | null
   label: string
+  names?: string[]
 }) {
   const H = 52
   const domain = domainOf(scale, values, bands)
   const x = scaleX(domain)
+  const [selected, setSelected] = useState<number | null>(null)
+  const selectedName = names && selected !== null ? names[selected] : null
   return (
+    <div className="grid gap-1">
     <svg viewBox={`0 0 ${W} ${H}`} width="100%" className="max-w-sm" role="img" aria-label={label}>
       {bandSegments(bands, domain).map(({ band, from, to }) => (
         <rect key={band.name} x={x(from)} y={8} width={Math.max(0, x(to) - x(from))} height={30} className={cn(bandFill[band.color], "opacity-15")} />
       ))}
-      {values.map((value, index) => (
-        <circle key={index} data-testid="group-point" cx={x(value)} cy={16 + ((index * 7) % 15)} r={3.5} className="fill-foreground/70" />
-      ))}
+      {values.map((value, index) => {
+        const name = names?.[index]
+        return (
+          <circle
+            key={index}
+            data-testid="group-point"
+            cx={x(value)}
+            cy={16 + ((index * 7) % 15)}
+            r={name ? 5 : 3.5}
+            className={cn(selected === index ? "fill-primary" : "fill-foreground/70", name && "cursor-pointer")}
+            aria-label={name}
+            onClick={name ? () => setSelected(selected === index ? null : index) : undefined}
+          >
+            {name && <title>{name}</title>}
+          </circle>
+        )
+      })}
       <text x={PAD} y={H - 2} fontSize="9" className="fill-muted-foreground">
         {formatNumber(domain.min)}
       </text>
@@ -240,6 +265,12 @@ export function DotStrip({
         {formatNumber(domain.max)}
       </text>
     </svg>
+    {selectedName && (
+      <p className="text-xs" data-testid="group-point-name">
+        {selectedName}
+      </p>
+    )}
+    </div>
   )
 }
 
