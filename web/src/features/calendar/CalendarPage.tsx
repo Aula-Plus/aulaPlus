@@ -403,7 +403,17 @@ function CalendarBoard({ user }: { user: User | null }) {
         </div>
       )}
 
-      <div role="group" aria-label="Filtrar por tipo" className="flex flex-wrap gap-2">
+      {/* The chips toggle each type on and off; say so on screen (ClickUp
+          1dfd3mc4zpk, Eitán 17/11; P21-DEC-108). */}
+      <p id="calendar-type-filter-hint" className="text-xs text-muted-foreground">
+        Tocá un tipo para mostrarlo u ocultarlo.
+      </p>
+      <div
+        role="group"
+        aria-label="Filtrar por tipo"
+        aria-describedby="calendar-type-filter-hint"
+        className="-mt-2 flex flex-wrap gap-2"
+      >
         {calendarItemTypes
           // Direction's switch already excludes some types: no chip that
           // could never show anything in the current view.

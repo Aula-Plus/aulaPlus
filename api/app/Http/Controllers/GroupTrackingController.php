@@ -8,6 +8,7 @@ use App\Models\Accommodation;
 use App\Models\Alert;
 use App\Models\Comment;
 use App\Models\Group;
+use App\Models\TherapeuticCompanion;
 use Illuminate\Http\Request;
 
 /**
@@ -64,6 +65,21 @@ class GroupTrackingController extends Controller
                 ->flip()
             : null;
 
+        // The dot of the «Alumnos» tab (PA-141, ClickUp 1dfd3mc2wwy, Eitán
+        // 03/12): psychopedagogy and direction see, per name, a dot with no
+        // number nor text when the student has an accommodation in force, a
+        // PTP in force or a therapeutic companion. A PTP does not exist yet;
+        // it joins this flag when it does. Never sent to a teacher (same
+        // roster argument as the accommodation flag above).
+        $withCompanion = $withActiveAccommodations !== null
+            ? TherapeuticCompanion::query()
+                ->current()
+                ->whereIn('student_id', $students->modelKeys())
+                ->distinct()
+                ->pluck('student_id')
+                ->flip()
+            : null;
+
         // Alert::scopeCountableFor: a role that isn't a recipient of a new
         // alert yet must not learn it exists. One grouped query for the whole
         // group rather than a COUNT per student.
@@ -80,6 +96,9 @@ class GroupTrackingController extends Controller
             'full_name' => $student->full_name,
             'open_alerts_count' => (int) ($openAlertsCounts[$student->id] ?? 0),
             'has_active_accommodations' => $withActiveAccommodations?->has($student->id),
+            'has_support' => $withActiveAccommodations === null
+                ? null
+                : $withActiveAccommodations->has($student->id) || $withCompanion->has($student->id),
         ]);
 
         return new GroupTrackingResource([

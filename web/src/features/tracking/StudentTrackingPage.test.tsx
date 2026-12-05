@@ -156,11 +156,64 @@ describe("StudentTrackingPage", () => {
     // PA-124: from the student, the next classes and assessments of their group.
     expect(screen.getByRole("link", { name: /Próximas clases y evaluaciones de 3° A/ })).toHaveAttribute(
       "href",
-      "/clases/1/proximas",
+      "/clases/1/seguimiento?solapa=programa",
     )
 
     await userEvent.click(screen.getByRole("button", { name: /resolver/i }))
     expect(resolveAlert).toHaveBeenCalledWith(5)
+  })
+
+  it("shows the «Acompañante terapéutico» section with the companion's role rows to a teacher", async () => {
+    const tracking = baseTracking()
+    tracking.therapeutic_companions = [
+      {
+        id: 3,
+        name: "Romina Silva",
+        weekly_hours: 6,
+        days: ["tuesday", "thursday"],
+        specifications: [
+          { id: 30, subject: null, moment: "Recreos", activity: "Acompaña la integración" },
+          { id: 31, subject: { id: 4, name: "Matemática" }, moment: null, activity: "Le lee la consigna" },
+        ],
+      },
+    ]
+    vi.spyOn(trackingApi, "fetchStudentTracking").mockResolvedValue(tracking)
+    vi.spyOn(trackingApi, "fetchStudentComments").mockResolvedValue([])
+
+    renderPage("teacher")
+
+    const section = await screen.findByTestId("companion-section")
+    expect(within(section).getByText("Romina Silva · 6 h semanales · Martes y jueves")).toBeInTheDocument()
+    expect(within(section).getByRole("columnheader", { name: "Qué hace el acompañante" })).toBeInTheDocument()
+    const all = within(section).getByText("Todas").closest("tr") as HTMLElement
+    expect(within(all).getByText("Recreos")).toBeInTheDocument()
+    expect(within(all).getByText("Acompaña la integración")).toBeInTheDocument()
+    const math = within(section).getByText("Matemática").closest("tr") as HTMLElement
+    expect(within(math).getByText("Le lee la consigna")).toBeInTheDocument()
+  })
+
+  it("shows Dirección the companion's full role rows, what the companion does included", async () => {
+    const tracking = baseTracking()
+    // What the server sends Dirección: the full rows (Eitán, 03/12).
+    tracking.therapeutic_companions = [
+      {
+        id: 3,
+        name: "Romina Silva",
+        weekly_hours: 6,
+        days: ["tuesday"],
+        specifications: [{ id: 31, subject: { id: 4, name: "Matemática" }, moment: "Evaluaciones", activity: "Le lee la consigna" }],
+      },
+    ]
+    vi.spyOn(trackingApi, "fetchStudentTracking").mockResolvedValue(tracking)
+    vi.spyOn(trackingApi, "fetchStudentComments").mockResolvedValue([])
+
+    renderPage("director")
+
+    const section = await screen.findByTestId("companion-section")
+    expect(within(section).getByText("Evaluaciones")).toBeInTheDocument()
+    expect(within(section).getByText("Matemática")).toBeInTheDocument()
+    expect(within(section).getByRole("columnheader", { name: "Qué hace el acompañante" })).toBeInTheDocument()
+    expect(within(section).getByText("Le lee la consigna")).toBeInTheDocument()
   })
 
   it("shows the overall average and per-subject performance", async () => {
@@ -174,6 +227,51 @@ describe("StudentTrackingPage", () => {
     expect(screen.getByText(/promedio general/i)).toBeInTheDocument()
     expect(screen.getByText("Desempeño por materia")).toBeInTheDocument()
     expect(screen.getAllByText("Matemática").length).toBeGreaterThan(0)
+  })
+
+  // ClickUp 1dfd3mc6fjv, F7: each recent assessment says its subject, there
+  // is no «Variante», and the card says what it lists.
+  it("names the subject of each recent assessment and drops «Variante»", async () => {
+    const tracking = baseTracking()
+    tracking.recent_assessments = [
+      {
+        id: 10,
+        group_id: 1,
+        subject_id: 3,
+        subject_name: "Ciencias Naturales",
+        type: "written",
+        variant_number: 2,
+        created_at: "2026-08-01T10:00:00+00:00",
+      },
+    ]
+    vi.spyOn(trackingApi, "fetchStudentTracking").mockResolvedValue(tracking)
+    vi.spyOn(trackingApi, "fetchStudentComments").mockResolvedValue([])
+
+    renderPage("teacher")
+    await openTab("Evaluaciones")
+
+    expect(await screen.findByText("Ciencias Naturales")).toBeInTheDocument()
+    expect(screen.getByText("Las últimas evaluaciones creadas en sus grupos, de cualquier materia.")).toBeInTheDocument()
+    expect(screen.queryByRole("columnheader", { name: "Variante" })).not.toBeInTheDocument()
+    expect(screen.getAllByRole("columnheader", { name: "Materia" }).length).toBeGreaterThan(0)
+  })
+
+  // ClickUp 1dfd3mc6exj: never «0 evaluaciones» over loaded levels; the card
+  // waits for the averages sketch.
+  it("hides «Desempeño por materia» when the student has results recorded as a level", async () => {
+    const tracking = baseTracking()
+    tracking.by_subject = [
+      { subject_id: 1, subject_name: "Matemática", average: 0, assessment_count: 0, scale_level_count: 2 },
+    ]
+    vi.spyOn(trackingApi, "fetchStudentTracking").mockResolvedValue(tracking)
+    vi.spyOn(trackingApi, "fetchStudentComments").mockResolvedValue([])
+
+    renderPage("teacher")
+    await openTab("Evaluaciones")
+
+    expect(await screen.findByText("Perfil del alumno — Juan Pérez")).toBeInTheDocument()
+    expect(screen.queryByText("Desempeño por materia")).not.toBeInTheDocument()
+    expect(screen.queryByText(/0 evaluaciones/)).not.toBeInTheDocument()
   })
 
   it("tells a restricted teacher which cutoff the other subjects' grades are from", async () => {

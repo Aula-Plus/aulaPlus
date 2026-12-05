@@ -426,15 +426,61 @@ it('runs the full generate -> poll -> apply flow end to end with Http::fake', fu
         ->and(ClassSession::count())->toBe(2);
 });
 
-it('throttles generation to the configured hourly limit per school (429 on the 21st)', function () {
+it('throttles generation per teacher at the configured hourly limit', function () {
     Queue::fake();
+    config(['limits.ai_generate_per_user_per_hour' => 3]);
     [$school, $teacher, $group, $plan] = teacherWithGroupAndPlan();
     Sanctum::actingAs($teacher);
     $body = ['type' => 'unit', 'parameters' => ['annual_plan_id' => $plan->id, 'focus' => 'x']];
 
-    for ($i = 0; $i < 20; $i++) {
+    for ($i = 0; $i < 3; $i++) {
         $this->postJson("/api/v1/groups/{$group->id}/assistant/generate", $body)->assertStatus(202);
     }
 
     $this->postJson("/api/v1/groups/{$group->id}/assistant/generate", $body)->assertStatus(429);
+});
+
+it('does not let one teacher use up a colleague\'s generations', function () {
+    Queue::fake();
+    config(['limits.ai_generate_per_user_per_hour' => 2]);
+    [$school, $teacher, $group, $plan] = teacherWithGroupAndPlan();
+    $colleague = User::factory()->forSchool($school)->teacher()->create();
+    $otherGroup = Group::factory()->create(['school_id' => $school->id]);
+    leadGroup($otherGroup, $colleague);
+    $otherPlan = AnnualPlan::factory()->create(['group_id' => $otherGroup->id, 'teacher_id' => $colleague->id, 'school_id' => $school->id]);
+
+    Sanctum::actingAs($teacher);
+    $body = ['type' => 'unit', 'parameters' => ['annual_plan_id' => $plan->id, 'focus' => 'x']];
+    $this->postJson("/api/v1/groups/{$group->id}/assistant/generate", $body)->assertStatus(202);
+    $this->postJson("/api/v1/groups/{$group->id}/assistant/generate", $body)->assertStatus(202);
+    $this->postJson("/api/v1/groups/{$group->id}/assistant/generate", $body)->assertStatus(429);
+
+    Sanctum::actingAs($colleague);
+    $this->postJson("/api/v1/groups/{$otherGroup->id}/assistant/generate", ['type' => 'unit', 'parameters' => ['annual_plan_id' => $otherPlan->id, 'focus' => 'x']])
+        ->assertStatus(202);
+});
+
+it('caps the whole school at the configured hourly limit', function () {
+    Queue::fake();
+    config(['limits.ai_generate_per_user_per_hour' => 10, 'limits.ai_generate_per_school_per_hour' => 3]);
+    [$school, $teacher, $group, $plan] = teacherWithGroupAndPlan();
+    $colleague = User::factory()->forSchool($school)->teacher()->create();
+    $otherGroup = Group::factory()->create(['school_id' => $school->id]);
+    leadGroup($otherGroup, $colleague);
+    $otherPlan = AnnualPlan::factory()->create(['group_id' => $otherGroup->id, 'teacher_id' => $colleague->id, 'school_id' => $school->id]);
+
+    Sanctum::actingAs($teacher);
+    $body = ['type' => 'unit', 'parameters' => ['annual_plan_id' => $plan->id, 'focus' => 'x']];
+    for ($i = 0; $i < 3; $i++) {
+        $this->postJson("/api/v1/groups/{$group->id}/assistant/generate", $body)->assertStatus(202);
+    }
+
+    Sanctum::actingAs($colleague);
+    $this->postJson("/api/v1/groups/{$otherGroup->id}/assistant/generate", ['type' => 'unit', 'parameters' => ['annual_plan_id' => $otherPlan->id, 'focus' => 'x']])
+        ->assertStatus(429);
+});
+
+it('defaults to 60 generations per teacher and 600 per school per hour', function () {
+    expect(config('limits.ai_generate_per_user_per_hour'))->toBe(60)
+        ->and(config('limits.ai_generate_per_school_per_hour'))->toBe(600);
 });

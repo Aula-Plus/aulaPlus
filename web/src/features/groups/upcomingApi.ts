@@ -31,9 +31,12 @@ export interface GroupUpcoming {
   assessments: UpcomingAssessment[]
 }
 
-/** Path of the group's «Próximas clases y evaluaciones». */
+/**
+ * Path of the group's «Próximas clases y evaluaciones»: the «Programa y
+ * cobertura» tab of the group profile (ClickUp 1dfd3mc2wwy, Eitán 03/12).
+ */
 export function groupUpcomingPath(groupId: number): string {
-  return `/clases/${groupId}/proximas`
+  return `/clases/${groupId}/seguimiento?solapa=programa`
 }
 
 export async function fetchGroupUpcoming(groupId: number): Promise<GroupUpcoming> {

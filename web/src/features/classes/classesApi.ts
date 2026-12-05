@@ -1,6 +1,7 @@
 import { isAxiosError } from "axios"
 
 import { api } from "@/lib/api"
+import { requestErrorMessages } from "@/lib/requestError"
 import type { ObjectiveCoverage } from "@/features/annual-plans/annualPlansApi"
 
 /**
@@ -269,7 +270,7 @@ export function requestErrorMessage(err: unknown): string {
       case 422:
         return "Revisá los datos: la materia es obligatoria y tiene que ser una que dictás en el grupo."
       case 429:
-        return "El colegio alcanzó el límite de pedidos a la IA por ahora. Probá de nuevo en un rato."
+        return requestErrorMessages.rate_limited
       case 503:
         return "La IA no está disponible en este momento."
     }

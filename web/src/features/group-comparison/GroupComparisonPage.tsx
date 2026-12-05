@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { type ReactNode, useEffect, useMemo, useState } from "react"
 import { Link } from "react-router-dom"
 import { Columns2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -36,7 +36,7 @@ const formatAverage = (value: number) => value.toLocaleString("es-UY", { maximum
 interface Row {
   key: string
   label: string
-  cell: (group: ComparedGroup) => string
+  cell: (group: ComparedGroup) => ReactNode
 }
 
 /**
@@ -254,10 +254,25 @@ function buildRows(groups: ComparedGroup[], variables: Set<Variable>): Row[] {
         cell: (group) => {
           const item = group.subject_averages.find((candidate) => candidate.subject_id === subject.id)
           if (!item) return "Sin calificaciones"
-          if (item.average !== null) return formatAverage(item.average)
-          // Primaria with an official scale: results exist, but a level is
-          // never turned into a number (PA-088).
-          return `Sin nota numérica (${item.level_results_count} ${item.level_results_count === 1 ? "resultado" : "resultados"} por nivel)`
+          if (item.levels.length === 0) {
+            return item.average !== null ? formatAverage(item.average) : "Sin calificaciones"
+          }
+          // Primaria with an official scale: the results counted by level,
+          // with the scale's names and in its order, never turned into a
+          // number (PA-088). The school's own equivalence, only when it
+          // turned it on (PA-094), goes below and apart, labelled as its own
+          // (ClickUp 1dfd3mc4bgt, Eitán 14/11).
+          return (
+            <div className="space-y-1">
+              {item.average !== null && <p>{formatAverage(item.average)}</p>}
+              <p>{item.levels.map((level) => `${level.name} ${level.count}`).join(" · ")}</p>
+              {item.school_average !== null && (
+                <p className="text-xs text-muted-foreground">
+                  Promedio según la equivalencia del colegio: {formatAverage(item.school_average)}
+                </p>
+              )}
+            </div>
+          )
         },
       })
     }

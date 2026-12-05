@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react"
 import { isAxiosError } from "axios"
-import { Plus } from "lucide-react"
+import { Plus, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -17,21 +17,37 @@ import { SectionCard } from "@/components/ui/section-card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { toDay } from "@/features/calendar/calendarDates"
 import { fetchStudents } from "@/features/students/studentsApi"
+import { fetchSubjects } from "@/features/subjects/subjectsApi"
 import { formatShortDate } from "@/lib/utils"
-import { WEEKDAYS, weekdayNameLabels, type Student, type TherapeuticCompanion, type Weekday } from "@/types"
-import { createCompanion, endCompanion, fetchCompanions, updateCompanion } from "./psychopedagogySpaceApi"
-import { formatDays, formatHours } from "./spaceText"
+import {
+  WEEKDAYS,
+  weekdayNameLabels,
+  type Student,
+  type Subject,
+  type TherapeuticCompanion,
+  type Weekday,
+} from "@/types"
+import {
+  createCompanion,
+  endCompanion,
+  fetchCompanions,
+  updateCompanion,
+  type CompanionSpecificationInput,
+} from "./psychopedagogySpaceApi"
+import { formatDays, formatHours, specificationText } from "./spaceText"
 
 const selectClass =
   "h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
 
 /**
  * «Acompañantes» (P10-ACO-02): who accompanies each student, weekly hours,
- * days and the companion's role (free text, visible to whoever sees the
- * companion — ClickUp 1dfd3mc4bge). Psicopedagogía assigns, edits and ends a
+ * days and the companion's role for that student — one or more rows of
+ * subject («Todas» or one), moment and what the companion does (ClickUp
+ * 1dfd3mc4bge, delivery 2). Psicopedagogía assigns, edits and ends a
  * companion («Dejó de acompañar»: an end date, the record stays in the
- * student's history). Dirección reads the current ones; the server never sends
- * it the history.
+ * student's history). Dirección reads the current ones with their full role
+ * rows, what the companion does included (Eitán, 03/12), but never the
+ * history: the server does not send it.
  */
 export function CompanionsTab({ works, onChanged }: { works: boolean; onChanged: () => void }) {
   const [companions, setCompanions] = useState<TherapeuticCompanion[] | null>(null)
@@ -90,7 +106,9 @@ export function CompanionsTab({ works, onChanged }: { works: boolean; onChanged:
                 <TableCell>{companion.name}</TableCell>
                 <TableCell>{companion.student?.name ?? "—"}</TableCell>
                 <TableCell>{companion.group?.name ?? "—"}</TableCell>
-                <TableCell>{companion.role || "—"}</TableCell>
+                <TableCell>
+                  <SpecificationList companion={companion} />
+                </TableCell>
                 <TableCell>{formatHours(companion.weekly_hours)}</TableCell>
                 <TableCell>{formatDays(companion.days)}</TableCell>
                 {works && (
@@ -129,7 +147,9 @@ export function CompanionsTab({ works, onChanged }: { works: boolean; onChanged:
                 <TableRow key={companion.id}>
                   <TableCell>{companion.name}</TableCell>
                   <TableCell>{companion.student?.name ?? "—"}</TableCell>
-                  <TableCell>{companion.role || "—"}</TableCell>
+                  <TableCell>
+                    <SpecificationList companion={companion} />
+                  </TableCell>
                   <TableCell>{formatHours(companion.weekly_hours)}</TableCell>
                   <TableCell>{formatDays(companion.days)}</TableCell>
                   <TableCell>{formatShortDate(companion.ended_on)}</TableCell>
@@ -141,8 +161,8 @@ export function CompanionsTab({ works, onChanged }: { works: boolean; onChanged:
       )}
       <p className="mt-3 text-sm text-muted-foreground">
         {works
-          ? "Psicopedagogía asigna el acompañante y fija su rol, sus horas y días. Cuando deja de acompañar se le pone fecha de fin y queda en el historial del alumno. El colegio contrata y paga; acá solo queda registrada la cobertura, no el contrato."
-          : "Ves quién entra al colegio, a quién acompaña, con qué rol, qué días y cuántas horas."}
+          ? "Psicopedagogía asigna el acompañante y fija su rol (en qué materia, en qué momento y qué hace), sus horas y días. Cuando deja de acompañar se le pone fecha de fin y queda en el historial del alumno. El colegio contrata y paga; acá solo queda registrada la cobertura, no el contrato."
+          : "Ves quién entra al colegio, a quién acompaña, en qué materia y momento, qué hace, qué días y cuántas horas. El historial de acompañantes es del equipo de Psicopedagogía."}
       </p>
       {ending && (
         <EndCompanionDialog
@@ -168,6 +188,32 @@ export function CompanionsTab({ works, onChanged }: { works: boolean; onChanged:
   )
 }
 
+/** The role rows of a companion, one per line; «—» when there are none. */
+function SpecificationList({ companion }: { companion: TherapeuticCompanion }) {
+  const rows = companion.specifications ?? []
+  if (rows.length === 0) return <>—</>
+  return (
+    <ul className="grid gap-1">
+      {rows.map((row) => (
+        <li key={row.id}>{specificationText(row)}</li>
+      ))}
+    </ul>
+  )
+}
+
+interface SpecificationDraft {
+  key: number
+  subjectId: string
+  moment: string
+  activity: string
+}
+
+let nextDraftKey = 1
+
+function emptyDraft(): SpecificationDraft {
+  return { key: nextDraftKey++, subjectId: "", moment: "", activity: "" }
+}
+
 function CompanionDialog({
   companion,
   onClose,
@@ -182,13 +228,31 @@ function CompanionDialog({
   const [name, setName] = useState(companion?.name ?? "")
   const [hours, setHours] = useState(companion ? String(companion.weekly_hours) : "")
   const [days, setDays] = useState<Weekday[]>(companion?.days ?? [])
-  const [role, setRole] = useState(companion?.role ?? "")
+  const [subjects, setSubjects] = useState<Subject[]>([])
+  const [rows, setRows] = useState<SpecificationDraft[]>(() =>
+    companion?.specifications && companion.specifications.length > 0
+      ? companion.specifications.map((row) => ({
+          key: nextDraftKey++,
+          subjectId: row.subject ? String(row.subject.id) : "",
+          moment: row.moment ?? "",
+          activity: row.activity ?? "",
+        }))
+      : [emptyDraft()],
+  )
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     if (!companion) fetchStudents().then(setStudents, () => setStudents([]))
   }, [companion])
+
+  useEffect(() => {
+    fetchSubjects().then(setSubjects, () => setSubjects([]))
+  }, [])
+
+  function updateRow(key: number, change: Partial<SpecificationDraft>) {
+    setRows((current) => current.map((row) => (row.key === key ? { ...row, ...change } : row)))
+  }
 
   async function save() {
     setError(null)
@@ -197,8 +261,17 @@ function CompanionDialog({
       setError("Completá alumno, nombre, horas semanales y al menos un día.")
       return
     }
+    if (rows.length === 0 || rows.some((row) => !row.activity.trim())) {
+      setError("En cada fila del rol, indicá qué hace el acompañante.")
+      return
+    }
+    const specifications: CompanionSpecificationInput[] = rows.map((row) => ({
+      subject_id: row.subjectId ? Number(row.subjectId) : null,
+      moment: row.moment.trim() || null,
+      activity: row.activity.trim(),
+    }))
     setSaving(true)
-    const input = { name: name.trim(), weekly_hours: weekly, days, role: role.trim() || null }
+    const input = { name: name.trim(), weekly_hours: weekly, days, specifications }
     try {
       if (companion) await updateCompanion(companion.id, input)
       else await createCompanion({ ...input, student_id: Number(studentId) })
@@ -267,13 +340,73 @@ function CompanionDialog({
               ))}
             </div>
           </fieldset>
-          <div className="grid gap-2">
-            <Label htmlFor="companion-role">Rol del acompañante</Label>
-            <Input id="companion-role" maxLength={160} value={role} onChange={(e) => setRole(e.target.value)} />
+          <fieldset className="grid gap-3">
+            <legend className="mb-1 text-sm font-medium">Rol del acompañante</legend>
             <p className="text-xs text-muted-foreground">
-              Lo ven Dirección y los docentes del alumno, junto con el nombre, las horas y los días.
+              Una fila por materia y momento. Lo ven completo los docentes del alumno y Dirección.
             </p>
-          </div>
+            {rows.map((row, index) => (
+              <div key={row.key} className="grid gap-2 rounded-md border p-3" data-testid="companion-specification">
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="grid gap-1">
+                    <Label htmlFor={`spec-subject-${row.key}`}>Materia</Label>
+                    <select
+                      id={`spec-subject-${row.key}`}
+                      className={selectClass}
+                      value={row.subjectId}
+                      onChange={(e) => updateRow(row.key, { subjectId: e.target.value })}
+                    >
+                      <option value="">Todas</option>
+                      {subjects.map((subject) => (
+                        <option key={subject.id} value={subject.id}>
+                          {subject.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid gap-1">
+                    <Label htmlFor={`spec-moment-${row.key}`}>Momento</Label>
+                    <Input
+                      id={`spec-moment-${row.key}`}
+                      maxLength={160}
+                      placeholder="Recreos, evaluaciones…"
+                      value={row.moment}
+                      onChange={(e) => updateRow(row.key, { moment: e.target.value })}
+                    />
+                  </div>
+                </div>
+                <div className="grid gap-1">
+                  <Label htmlFor={`spec-activity-${row.key}`}>Qué hace el acompañante</Label>
+                  <Input
+                    id={`spec-activity-${row.key}`}
+                    maxLength={500}
+                    value={row.activity}
+                    onChange={(e) => updateRow(row.key, { activity: e.target.value })}
+                  />
+                </div>
+                {rows.length > 1 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="justify-self-start"
+                    onClick={() => setRows((current) => current.filter((item) => item.key !== row.key))}
+                  >
+                    <Trash2 className="size-4" /> Quitar fila {index + 1}
+                  </Button>
+                )}
+              </div>
+            ))}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="justify-self-start"
+              onClick={() => setRows((current) => [...current, emptyDraft()])}
+            >
+              <Plus className="size-4" /> Agregar fila
+            </Button>
+          </fieldset>
           {error && <p className="text-sm text-destructive">{error}</p>}
         </div>
         <DialogFooter>

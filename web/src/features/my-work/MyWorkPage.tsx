@@ -1,33 +1,25 @@
 import { useEffect, useState } from "react"
-import { Link, useSearchParams } from "react-router-dom"
-import { Badge } from "@/components/ui/badge"
+import { useLocation, useSearchParams } from "react-router-dom"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
-import { Label } from "@/components/ui/label"
 import { PageHeader } from "@/components/ui/page-header"
 import { SectionCard } from "@/components/ui/section-card"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { classPath, closingLabels } from "@/features/classes/classesApi"
-import { formatShortDate } from "@/lib/utils"
-import { assessmentTypeLabels, type AssessmentType } from "@/types"
+import { useAuth } from "@/features/auth/AuthContext"
+import { canListOwnWork } from "@/lib/permissions"
+import { NoAccessPage } from "@/pages/NoAccessPage"
+import { assessmentTypeLabels } from "@/types"
 import {
+  classStatusLabels,
   fetchMyAssessments,
   fetchMyClassSessions,
-  groupAssessmentsPath,
   type MyAssessmentRow,
   type MyClassRow,
   type MyWorkFilters,
   type MyWorkPage as MyWorkPageData,
+  type ListReturnState,
 } from "./myWorkApi"
-
-const SELECT_CLASS =
-  "h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-
-const classStatusLabels: Record<MyClassRow["status"], string> = {
-  planned: "Confirmada",
-  delivered: "Dada",
-  cancelled: "Cancelada",
-}
+import { AssessmentsTable, ClassesTable, FilterSelect } from "./workTables"
+import { WorkTabs } from "./WorkTabs"
 
 type Kind = "classes" | "assessments"
 
@@ -46,8 +38,20 @@ const PARAMS: { key: string; filter: keyof MyWorkFilters }[] = [
  * teacher's own classes and assessments, accumulated, with filters by group,
  * generación (the group's grade), subject and the class status or assessment
  * type. The filters live in the URL so «volver» from a class keeps them.
+ *
+ * Delivery 3: it is the «Mis clases» / «Mis evaluaciones» tab of the
+ * teacher's «Clases» / «Evaluaciones» entry. Any other role that types the
+ * address gets the usual «no disponible» screen (PA-119), never an error —
+ * the server would answer 403 anyway (ClassSessionPolicy::listOwn).
  */
 export function MyWorkPage({ kind }: { kind: Kind }) {
+  const { user } = useAuth()
+  if (!canListOwnWork(user)) return <NoAccessPage />
+  return <MyWorkList kind={kind} />
+}
+
+function MyWorkList({ kind }: { kind: Kind }) {
+  const location = useLocation()
   const [params, setParams] = useSearchParams()
   const [page, setPage] = useState<MyWorkPageData<MyClassRow> | MyWorkPageData<MyAssessmentRow> | null>(null)
   const [error, setError] = useState(false)
@@ -87,13 +91,17 @@ export function MyWorkPage({ kind }: { kind: Kind }) {
   const noun = isClasses ? "clases" : "evaluaciones"
   const options = page?.filters
   const filtered = PARAMS.some(({ key }) => key !== "pagina" && params.get(key))
+  // What a class or an assessment opened from here goes back to: this list,
+  // with its filters and page (R2).
+  const back: ListReturnState = { from: `${location.pathname}${location.search}` }
 
   return (
     <div className="grid gap-6">
       <PageHeader
-        title={isClasses ? "Mis clases" : "Mis evaluaciones"}
+        title={isClasses ? "Clases" : "Evaluaciones"}
         description={`Todas tus ${noun}, de todos tus grupos y de todos los años.`}
       />
+      <WorkTabs section={kind} active="list" />
 
       <SectionCard title="Filtrar">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -143,7 +151,7 @@ export function MyWorkPage({ kind }: { kind: Kind }) {
         </div>
       </SectionCard>
 
-      <SectionCard title={isClasses ? "Clases" : "Evaluaciones"} bare>
+      <SectionCard title={isClasses ? "Listado de clases" : "Listado de evaluaciones"} bare>
         {error ? (
           <p role="alert" className="px-6 pb-6 text-sm text-destructive">
             No pudimos cargar tus {noun}.
@@ -159,9 +167,9 @@ export function MyWorkPage({ kind }: { kind: Kind }) {
         ) : (
           <>
             {isClasses ? (
-              <ClassesTable rows={page.data as MyClassRow[]} />
+              <ClassesTable rows={page.data as MyClassRow[]} linkState={back} />
             ) : (
-              <AssessmentsTable rows={page.data as MyAssessmentRow[]} />
+              <AssessmentsTable rows={page.data as MyAssessmentRow[]} linkState={back} />
             )}
             <div className="flex flex-wrap items-center justify-between gap-2 px-6 pb-6 pt-4 text-sm text-muted-foreground">
               <span>
@@ -193,111 +201,6 @@ export function MyWorkPage({ kind }: { kind: Kind }) {
           </>
         )}
       </SectionCard>
-    </div>
-  )
-}
-
-function groupAndSubject(row: MyClassRow | MyAssessmentRow): string {
-  const group = row.group ? [row.group.name, row.group.grade].filter(Boolean).join(" · ") : null
-  return [row.subject?.name, group].filter(Boolean).join(" · ") || "—"
-}
-
-function ClassesTable({ rows }: { rows: MyClassRow[] }) {
-  return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Clase</TableHead>
-          <TableHead>Materia y grupo</TableHead>
-          <TableHead>Fecha</TableHead>
-          <TableHead>Estado</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {rows.map((row) => (
-          <TableRow key={row.id}>
-            <TableCell className="font-medium">
-              <Link className="text-primary underline-offset-2 hover:underline" to={classPath(row.id)}>
-                {row.title}
-              </Link>
-            </TableCell>
-            <TableCell>{groupAndSubject(row)}</TableCell>
-            <TableCell>{formatShortDate(row.date)}</TableCell>
-            <TableCell>
-              {row.status === "cancelled" ? (
-                <Badge>Cancelada</Badge>
-              ) : row.closing_result ? (
-                <Badge tone="success">Cerrada · {closingLabels[row.closing_result]}</Badge>
-              ) : (
-                <Badge tone="info">{classStatusLabels[row.status]}</Badge>
-              )}
-            </TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
-  )
-}
-
-function AssessmentsTable({ rows }: { rows: MyAssessmentRow[] }) {
-  return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Evaluación</TableHead>
-          <TableHead>Tipo</TableHead>
-          <TableHead>Materia y grupo</TableHead>
-          <TableHead>Fecha</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {rows.map((row) => (
-          <TableRow key={row.id}>
-            <TableCell className="font-medium">
-              {row.group ? (
-                <Link className="text-primary underline-offset-2 hover:underline" to={groupAssessmentsPath(row.group.id)}>
-                  {row.purpose || assessmentTypeLabels[row.type as AssessmentType]}
-                </Link>
-              ) : (
-                row.purpose || assessmentTypeLabels[row.type as AssessmentType]
-              )}
-            </TableCell>
-            <TableCell>{assessmentTypeLabels[row.type as AssessmentType]}</TableCell>
-            <TableCell>{groupAndSubject(row)}</TableCell>
-            <TableCell>{formatShortDate(row.administered_at)}</TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
-  )
-}
-
-function FilterSelect({
-  id,
-  label,
-  value,
-  onChange,
-  options,
-  all,
-}: {
-  id: string
-  label: string
-  value: string
-  onChange: (value: string) => void
-  options: { value: string; label: string }[]
-  all: string
-}) {
-  return (
-    <div className="grid gap-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <select id={id} className={SELECT_CLASS} value={value} onChange={(event) => onChange(event.target.value)}>
-        <option value="">{all}</option>
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
     </div>
   )
 }

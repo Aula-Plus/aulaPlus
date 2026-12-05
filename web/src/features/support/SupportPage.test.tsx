@@ -44,6 +44,38 @@ describe("SupportPage", () => {
     expect(await screen.findByText(/recibimos tu mensaje/i)).toBeInTheDocument()
   })
 
+  it("takes the originating screen from ?desde= when it comes from an error notice, in a new tab", async () => {
+    const send = vi.spyOn(supportApi, "sendSupportMessage").mockResolvedValue()
+    render(
+      <MemoryRouter initialEntries={["/ayuda?desde=%2Falumnos%2F3%2Fseguimiento"]}>
+        <SupportPage />
+      </MemoryRouter>,
+    )
+
+    await userEvent.type(screen.getByLabelText("Mensaje"), "No pude guardar la observación")
+    await userEvent.click(screen.getByRole("button", { name: "Enviar" }))
+
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "issue", screen: "/alumnos/3/seguimiento", screen_name: "Perfil del alumno" }),
+      ),
+    )
+  })
+
+  it("ignores a ?desde= that is not a path of the app", async () => {
+    const send = vi.spyOn(supportApi, "sendSupportMessage").mockResolvedValue()
+    render(
+      <MemoryRouter initialEntries={["/ayuda?desde=https%3A%2F%2Fotro-sitio.com"]}>
+        <SupportPage />
+      </MemoryRouter>,
+    )
+
+    await userEvent.type(screen.getByLabelText("Mensaje"), "No pude guardar la observación")
+    await userEvent.click(screen.getByRole("button", { name: "Enviar" }))
+
+    await waitFor(() => expect(send).toHaveBeenCalledWith(expect.objectContaining({ screen: null })))
+  })
+
   it("blocks a too-short message and shows an error when sending fails", async () => {
     const send = vi.spyOn(supportApi, "sendSupportMessage").mockRejectedValue(new Error("boom"))
     renderPage()

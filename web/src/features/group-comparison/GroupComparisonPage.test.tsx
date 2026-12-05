@@ -27,7 +27,7 @@ const comparison: comparisonApi.GroupComparison = {
       id: 1,
       name: "5.°A",
       student_count: 16,
-      subject_averages: [{ subject_id: 3, subject_name: "Matemática", average: 7.5, results_count: 30, level_results_count: 0 }],
+      subject_averages: [{ subject_id: 3, subject_name: "Matemática", average: 7.5, results_count: 30, level_results_count: 0, levels: [], school_average: null }],
       accommodations_by_type: [{ type: "Tiempo extendido 25%", category: "access", student_count: 2 }],
       screenings: [
         {
@@ -46,7 +46,7 @@ const comparison: comparisonApi.GroupComparison = {
       id: 2,
       name: "5.°B",
       student_count: 16,
-      subject_averages: [{ subject_id: 3, subject_name: "Matemática", average: 7, results_count: 28, level_results_count: 0 }],
+      subject_averages: [{ subject_id: 3, subject_name: "Matemática", average: 7, results_count: 28, level_results_count: 0, levels: [], school_average: null }],
       accommodations_by_type: [],
       screenings: [],
     },
@@ -102,7 +102,19 @@ describe("GroupComparisonPage", () => {
         {
           ...first,
           subject_averages: [
-            { subject_id: 4, subject_name: "Lengua", average: null, results_count: 0, level_results_count: 16 },
+            {
+              subject_id: 4,
+              subject_name: "Lengua",
+              average: null,
+              results_count: 0,
+              level_results_count: 10,
+              levels: [
+                { name: "Avance inicial", count: 2 },
+                { name: "Avance moderado", count: 5 },
+                { name: "Avance destacado", count: 3 },
+              ],
+              school_average: null,
+            },
           ],
           screenings: [{ ...first.screenings[0], bands: [] }],
         },
@@ -114,9 +126,51 @@ describe("GroupComparisonPage", () => {
 
     const table = await screen.findByRole("table")
     const language = within(table).getByText("Promedio Lengua").closest("tr")!
-    expect(within(language).getByText("Sin nota numérica (16 resultados por nivel)")).toBeInTheDocument()
+    // Counted by level, in the scale's order; no number without PA-094.
+    expect(within(language).getByText("Avance inicial 2 · Avance moderado 5 · Avance destacado 3")).toBeInTheDocument()
+    expect(within(language).queryByText(/Promedio según la equivalencia/)).not.toBeInTheDocument()
     expect(within(language).getByText("Sin calificaciones")).toBeInTheDocument()
     expect(within(table).getByText("Sin resultados cargados")).toBeInTheDocument()
+  })
+
+  it("shows the school's equivalence average below the level counts, apart and labelled as the school's", async () => {
+    vi.spyOn(comparisonApi, "fetchComparisonOptions").mockResolvedValue(options)
+    const [first, second] = comparison.groups
+    vi.spyOn(comparisonApi, "fetchGroupComparison").mockResolvedValue({
+      ...comparison,
+      groups: [
+        {
+          ...first,
+          subject_averages: [
+            {
+              subject_id: 4,
+              subject_name: "Lengua",
+              average: null,
+              results_count: 0,
+              level_results_count: 3,
+              levels: [
+                { name: "Avance inicial", count: 1 },
+                { name: "Avance destacado", count: 2 },
+              ],
+              school_average: 7.4,
+            },
+          ],
+        },
+        second,
+      ],
+    })
+
+    renderPage("director")
+
+    const table = await screen.findByRole("table")
+    const language = within(table).getByText("Promedio Lengua").closest("tr")!
+    const counts = within(language).getByText("Avance inicial 1 · Avance destacado 2")
+    const schoolAverage = within(language).getByText("Promedio según la equivalencia del colegio: 7,4")
+    // The levels always go first; the school's number is a separate line.
+    expect(counts.compareDocumentPosition(schoolAverage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // 5.°B (numeric, like 7.°CB) stays as before.
+    const math = within(table).getByText("Promedio Matemática").closest("tr")!
+    expect(within(math).getByText("7")).toBeInTheDocument()
   })
 
   it("turns a variable off and on", async () => {

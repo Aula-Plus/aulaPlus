@@ -17,3 +17,11 @@ output "github_variables" {
     VITE_API_URL               = "https://${local.api_domain}"
   }
 }
+
+output "landing_bucket" {
+  value = module.landing.bucket_name
+}
+
+output "landing_distribution_id" {
+  value = module.landing.distribution_id
+}

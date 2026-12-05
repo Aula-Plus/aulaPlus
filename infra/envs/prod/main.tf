@@ -102,3 +102,17 @@ module "observability" {
   worker_service_name     = module.backend.worker_service_name
   db_instance_id          = module.database.instance_id
 }
+
+# Public landing page on the apex (aulaplus.com.uy), separate from the app on
+# app.<domain>. Same static-site setup as the SPA: private bucket + CloudFront.
+# Files come from landing/ (infra/scripts/deploy-landing.sh).
+module "landing" {
+  source     = "../../modules/frontend"
+  name       = "aulaplus-landing"
+  app_domain = var.domain
+  zone_id    = aws_route53_zone.main.zone_id
+  providers = {
+    aws           = aws
+    aws.us_east_1 = aws.us_east_1
+  }
+}

@@ -488,6 +488,38 @@ Ctrl+K / ⌘K en todas las pantallas (`web/src/features/search/GlobalSearch.tsx`
   cuando existan (pantalla 18, hoy fuera de alcance).
 - La consulta puede contener nombres de alumnos: no se loguea.
 
+## Errores en pantalla
+
+ClickUp 1dfd3mc6v4u. Solo frontend: el servidor responde como siempre y cada
+pantalla traduce al español. El patrón es `web/src/lib/requestError.ts`
+(`describeRequestError` clasifica el error) más el aviso
+`web/src/components/ui/request-error-notice.tsx` (`RequestErrorNotice`).
+
+| Tipo (`kind`) | Cuándo | Qué se dice | Probar de nuevo | «Si sigue pasando, avisanos» |
+|---|---|---|---|---|
+| `validation` | 422 | El campo que falló, marcado, en español (los textos del servidor pueden venir en inglés) | No | No |
+| `forbidden` | 403 | Que no tiene permiso y a quién pedírselo | No | No |
+| `not_found` | 404 | Que eso ya no está (o se saca de la lista sin aviso) | No | No |
+| `too_large` | 413 | Qué es demasiado grande y el máximo | No | No |
+| `session_expired` | 401 o 419 (la sesión se cerró con el formulario abierto) | «Tu sesión se cerró.» y «Volver a entrar (en otra pestaña)» | Sí | No |
+| `rate_limited` | 429 | «Probá de nuevo en un rato», sin decir si el límite es del colegio o de la persona | No | No |
+| `offline` | Sin respuesta y `navigator.onLine === false` | Que revise su conexión | Sí | No |
+| `unreachable` | Sin respuesta con internet: Aula+ no contesta | Falla nuestra | Sí | Sí |
+| `server` | 5xx | «Algo falló de nuestro lado» | Sí | Sí |
+
+- Un error nunca borra lo que había en pantalla (ni el formulario ni la lista).
+- Los errores de la persona le dicen qué hacer; no la mandan a soporte.
+- Si el aviso ofrece «Probar de nuevo», el texto no lo repite.
+- Nunca se muestra el texto del servidor: los de Laravel vienen en inglés. Cada
+  pantalla traduce el campo que falló a un texto propio en español.
+- El enlace a Ayuda y el de volver a entrar abren otra pestaña: lo escrito no se
+  pierde. Ayuda toma la pantalla de origen de `?desde=` (solo rutas de la app).
+- El enlace va a `/ayuda` con la pantalla de origen; ahí «Algo no funciona»
+  es la opción por defecto.
+- Ya usan el patrón: subir un material (M2), crear un programa anual (P3b),
+  pedir una clase a la IA (P14) y eliminar una evaluación (E9). El resto de
+  las pantallas se pasa en otra tarea.
+
 ## Estado actual (scaffolding)
 
 **Implementado**
@@ -537,10 +569,12 @@ Se agregan acá a medida que aparecen.
 | «Lo que recibe la IA» para una clase | `BuildProposalContext` (`unit`, `unit_planner`, `group_performance`) | `group_performance` (`BuildGroupPerformanceInput`): promedios por evaluación del grupo, de cualquier unidad o de ninguna (PA-116), con la misma visibilidad de notas que el perfil del grupo y solo con 3+ resultados; y cómo se cerraron sus clases recientes. Nunca alumnos ni nombres. `unit_planner` (`BuildUnitPlannerInput`) es el lugar para conectar el planificador de la Unidad (pantalla 13): hoy siempre «no leído». |
 | «¿Por qué la IA generó esta propuesta?» / Datos usados | `raw_response.rationale`, `raw_response.data_used`, `raw_response.planner` | `data_used`: qué dato tomó, de dónde sale y por qué. `planner`: si se leyó el planificador (lo pone el servidor, no la IA). |
 | Cerrar la clase (Todo / Una parte / Nada) | `POST /class-sessions/{id}/close`, `class_sessions.closing_result` (`ObjectiveCoverage`) + `closed_at` | Un toque (P15-DEC-03), desde el día de la clase, solo su docente. Todo → objetivos `full`; Una parte → por objetivo, «Se dio» `full` (`given_objective_ids`) o «Se empezó» `partial` (`started_objective_ids`, empezado, se termina con «Lo terminé»); el no marcado queda sin registro (`coverage` null: sigue planificado, P15-PRO-05); Nada → `none` (siguen planificados). Volver a cerrar reescribe todos los objetivos de la clase. Todo y Una parte pasan la clase a `delivered`. |
-| Espacio de psicopedagogía (pantalla 10) | rutas `/v1/psychopedagogy/*` | Agenda, Acompañantes y Planillas. Ningún docente entra (403 en todo). Dirección ve la carga de la semana por tipo, los acompañantes vigentes (con su rol, sin el historial) y que cada planilla existió (fecha, tipo, grupo o «Individual»); nunca con quién, el texto, los alumnos tratados ni las acciones. |
+| Espacio de psicopedagogía (pantalla 10) | rutas `/v1/psychopedagogy/*` | Agenda, Acompañantes y Planillas. Ningún docente entra (403 en todo). Dirección ve la carga de la semana por tipo (sin los encuentros cancelados), los acompañantes vigentes (con las filas completas de su rol: materia, momento y qué hace; sin el historial) y que cada planilla existió (fecha, tipo, grupo o «Individual»); nunca con quién, el texto, los alumnos tratados ni las acciones. |
 | Encuentro (de la agenda) | `PsychopedagogyMeeting` (`psychopedagogy_meetings`) | `kind`: `individual_session` (sesión individual, con un alumno) o `meeting` (reunión de uno de los tipos de planilla). Estado `scheduled` / `done` («Programada» / «Realizada»). La nota de una sesión individual es una observación (`Comment`) con su alcance, «solo Psicopedagogía» por defecto (`note_comment_id`). |
-| Acompañante terapéutico | `TherapeuticCompanion` (`therapeutic_companions`) | Registro que carga Psicopedagogía (nombre, horas semanales, días, rol del acompañante); **no** es una cuenta ni un rol de usuario. Cuando deja de acompañar se le pone fecha de fin (`ended_on`, «Dejó de acompañar») y queda en el historial del alumno, que solo ve Psicopedagogía; **vigente** = sin fecha de fin. Solo los vigentes mantienen `students.has_therapeutic_companion`, cuentan como activos, salen en la lista de Dirección y en la ficha. |
-| Rol del acompañante | `TherapeuticCompanion.role` | Texto libre que escribe Psicopedagogía, sin opciones fijas (ClickUp 1dfd3mc4bge; reemplaza al «motivo»). Lo ve quien puede ver que el alumno tiene acompañante: Psicopedagogía, Dirección en su lista y los docentes del alumno en la fila «Acompañante terapéutico» de la ficha. |
+| Acompañante terapéutico | `TherapeuticCompanion` (`therapeutic_companions`) | Registro que carga Psicopedagogía (nombre, horas semanales, días, rol del acompañante como filas `TherapeuticCompanionSpecification`); **no** es una cuenta ni un rol de usuario. Cuando deja de acompañar se le pone fecha de fin (`ended_on`, «Dejó de acompañar») y queda en el historial del alumno, que solo ve Psicopedagogía; **vigente** = sin fecha de fin. Solo los vigentes mantienen `students.has_therapeutic_companion`, cuentan como activos, salen en la lista de Dirección y en la ficha. |
+| Rol del acompañante | `TherapeuticCompanionSpecification` (`therapeutic_companion_specifications`) | Una o varias filas por acompañante (ClickUp 1dfd3mc4bge, entrega 2): materia (`subject_id`, `null` = «Todas»), momento (`moment`, texto libre) y qué hace el acompañante (`activity`, texto libre). Reemplazan al texto libre `role`; la migración pasó cada `role` no vacío a una fila «Todas» sin momento. Se muestran en el apartado «Acompañante terapéutico» de la ficha a quien ve la ficha. |
+| Qué hace el acompañante | `TherapeuticCompanionSpecification.activity` | El rol del acompañante con el alumno (en clase, en evaluaciones o en cualquier actividad). Lo ven Psicopedagogía, Dirección y los docentes que ven la ficha (`TherapeuticCompanionPolicy::viewActivity`; Eitán, 03/12). No es «el motivo del acompañamiento» (por qué el alumno tiene acompañante): ese es un campo aparte que todavía no existe. |
+| Encuentro cancelado | `PsychopedagogyMeeting.status = cancelled` | «Cancelar» en la Agenda (ClickUp 1dfd3mc4bge, entrega 2): queda en la agenda como «Cancelada» (`cancelled_at`, `cancelled_by_id`), no se edita ni se marca realizado, no cuenta en la carga y su evento sale de todos los calendarios con «Se canceló…». Al editar, quien sale de la lista de citados recibe «Te sacaron de…» (`calendar_event_uninvited`); ningún aviso nombra al alumno. |
 | Tipo de planilla | `MeetingSheetType` (`meeting_sheet_types`) | Del colegio, iguales para todas las planillas (P10-DEC-01). Arrancan los tres de siempre; Dirección los renombra y suma en Colegio y estructura › Institución. No se borran. |
 | Planilla | `MeetingSheet` (`meeting_sheets`) | Una por reunión (P10-DEC-02). `draft` hasta «Confirmar el reparto» (`confirmed`); nada baja a las fichas antes. |
 | Fragmento (del reparto) | `MeetingSheetFragment` | La parte de la planilla que va a la ficha de un alumno tratado, con su alcance (`ObservationScope`). Al confirmar se vuelve una observación (`comment_id`). Lo escribe Psicopedagogía a mano (`source = manual`): la propuesta de reparto con IA espera a que existan los datos de la familia (respuesta C de Eitán en ClickUp). Arranca en «Solo Psicopedagogía» y se abre a mano por alumno. Al confirmar se antepone «Tipo · 20 nov 2026 — ». |

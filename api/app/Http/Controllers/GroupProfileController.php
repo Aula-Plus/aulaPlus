@@ -7,15 +7,19 @@ use App\Enums\AuditAction;
 use App\Http\Requests\GroupPerformanceTimelineRequest;
 use App\Models\Accommodation;
 use App\Models\Assessment;
+use App\Models\AssessmentResult;
 use App\Models\AuditLog;
 use App\Models\Barrier;
 use App\Models\CalendarEvent;
 use App\Models\Group;
+use App\Models\School;
 use App\Models\Student;
 use App\Services\GradeAccessRule;
+use App\Services\RubricTimeline;
 use App\Services\StudentGradeAccess;
 use App\Support\SchoolTime;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
@@ -29,7 +33,10 @@ use Illuminate\Support\Facades\Gate;
  */
 class GroupProfileController extends Controller
 {
-    public function __construct(protected StudentGradeAccess $gradeAccess) {}
+    public function __construct(
+        protected StudentGradeAccess $gradeAccess,
+        protected RubricTimeline $rubric,
+    ) {}
 
     /**
      * GET /api/v1/groups/{group}/accommodations-summary — active accommodations
@@ -64,8 +71,23 @@ class GroupProfileController extends Controller
         $students = $group->students()->get();
         $studentIds = $students->pluck('id');
 
+        $gradeRule = $this->gradeAccess->forGroup($user, $group);
+        $school = School::query()->findOrFail($group->school_id);
+
         return response()->json([
-            'results' => $this->timelineResults($group, $this->gradeAccess->forGroup($user, $group), $from, $to),
+            'results' => $this->timelineResults($group, $gradeRule, $from, $to),
+            // «Escala de rúbrica» (PA-088, ClickUp 1dfd3mc6exj): how many
+            // students got each level in each assessment, and the scales whose
+            // levels make the axis (empty outside Primaria).
+            'rubric_results' => $this->rubricResults($group, $gradeRule, $from, $to),
+            'rubric_scales' => $this->rubric->scalesPayload(
+                $school,
+                $this->levelResults($group, $gradeRule)->distinct()->pluck('official_scale_levels.official_scale_id'),
+                collect([$group]),
+            ),
+            // PA-094: with the school's numeric grade switched off, the chart
+            // offers no «Nota de 1 a 10» next to the rubric axis (Eitán, 03/12).
+            'numeric_grade_shown' => (bool) $school->show_primary_numeric_grade,
             'marks' => $this->timelineMarks($group, $students, $studentIds, $user, $from, $to),
         ]);
     }
@@ -108,6 +130,57 @@ class GroupProfileController extends Controller
             ])
             ->values()
             ->all();
+    }
+
+    /**
+     * The rubric reading of the group line: levels are never averaged (that
+     * would invent a conversion), so each assessment gives one point per level
+     * reached, with how many students reached it — a count, never a student.
+     * Same visibility as the numeric line (StudentGradeAccess).
+     *
+     * @return list<array<string, mixed>>
+     */
+    protected function rubricResults(Group $group, GradeAccessRule $gradeRule, $from, $to): array
+    {
+        return $this->levelResults($group, $gradeRule)
+            ->when($from, fn ($query) => $query->whereDate('assessments.administered_at', '>=', $from))
+            ->when($to, fn ($query) => $query->whereDate('assessments.administered_at', '<=', $to))
+            ->groupBy('assessments.id', 'assessments.type', 'assessments.administered_at',
+                'official_scale_levels.official_scale_id', 'assessment_results.official_scale_level_id')
+            ->orderBy('assessments.administered_at')
+            ->orderBy('assessments.id')
+            ->orderBy('assessment_results.official_scale_level_id')
+            ->selectRaw('assessments.id as assessment_id, assessments.type as assessment_type, '
+                .'assessments.administered_at, official_scale_levels.official_scale_id as scale_id, '
+                .'assessment_results.official_scale_level_id as scale_level_id, COUNT(*) as students_count')
+            ->toBase()
+            ->get()
+            ->map(fn ($row): array => [
+                'assessment_id' => (int) $row->assessment_id,
+                'assessment_type' => $row->assessment_type,
+                'administered_at' => $row->administered_at ? substr((string) $row->administered_at, 0, 10) : null,
+                'scale_id' => (int) $row->scale_id,
+                'scale_level_id' => (int) $row->scale_level_id,
+                'students_count' => (int) $row->students_count,
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * The group's level results the viewer may see, joined with their
+     * assessment and level.
+     *
+     * @return Builder<AssessmentResult>
+     */
+    protected function levelResults(Group $group, GradeAccessRule $gradeRule)
+    {
+        return $gradeRule->apply(
+            AssessmentResult::query()
+                ->join('assessments', 'assessments.id', '=', 'assessment_results.assessment_id')
+                ->join('official_scale_levels', 'official_scale_levels.id', '=', 'assessment_results.official_scale_level_id')
+                ->where('assessments.group_id', $group->id)
+        );
     }
 
     /**

@@ -154,13 +154,18 @@ class StudentTrackingResource extends JsonResource
                 fn () => AlertResource::collection($alerts)
             ),
             'open_alerts_count' => $openAlertsCount,
-            // Who accompanies the student now (screen 10, ClickUp 1dfd3mc4bge):
-            // everyone who sees the file gets name, weekly hours, days and the
-            // companion's role (ClickUp decision: the role is visible to
-            // whoever sees the student has a companion). Ended companions are
-            // history, kept for psychopedagogy's Acompañantes tab. Read per
-            // request, never from the shared cache.
-            'therapeutic_companions' => $this->companions($student),
+            // «Acompañante terapéutico» (screen 10, ClickUp 1dfd3mc4bge): who
+            // accompanies the student now, with weekly hours, days and their
+            // role for this student (rows of subject, moment and what the
+            // companion does). Everyone who sees the file gets it in full,
+            // direction included (TherapeuticCompanionPolicy::viewActivity,
+            // CLAUDE.md rule 11; Eitán, 03/12). Ended companions are history, kept for
+            // psychopedagogy's Acompañantes tab. Read per request, never from
+            // the shared cache.
+            'therapeutic_companions' => $this->companions(
+                $student,
+                Gate::forUser($user)->allows('viewActivity', TherapeuticCompanion::class),
+            ),
             // Role-filtered upstream (StudentGradeAccess): a teacher only gets the
             // subjects they teach unless direction opened more, and no general
             // average at all while limited to their own subjects.
@@ -180,15 +185,15 @@ class StudentTrackingResource extends JsonResource
     /**
      * @return list<array<string, mixed>>
      */
-    protected function companions(Student $student): array
+    protected function companions(Student $student, bool $withActivity): array
     {
-        return $student->therapeuticCompanions()->current()->orderBy('name')->get()
+        return $student->therapeuticCompanions()->current()->with('specifications.subject:id,name')->orderBy('name')->get()
             ->map(fn (TherapeuticCompanion $companion): array => [
                 'id' => $companion->id,
                 'name' => $companion->name,
                 'weekly_hours' => $companion->weekly_hours,
                 'days' => $companion->days,
-                'role' => $companion->role,
+                'specifications' => $companion->presentSpecifications($withActivity),
             ])->values()->all();
     }
 

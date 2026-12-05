@@ -1,4 +1,7 @@
-import { companionSummary } from "@/features/psychopedagogy-space/spaceText"
+import {
+  companionSummary,
+  specificationSubject,
+} from "@/features/psychopedagogy-space/spaceText"
 import { useCallback, useEffect, useState, type ReactNode } from "react"
 import { Link, useParams } from "react-router-dom"
 import { Ban, CircleCheck, FileText, GraduationCap, HeartHandshake } from "lucide-react"
@@ -21,6 +24,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { EmptyState } from "@/components/ui/empty-state"
 import { groupUpcomingPath } from "@/features/groups/upcomingApi"
+import { WorkListSection } from "@/features/my-work/WorkListSection"
 import { PageHeader } from "@/components/ui/page-header"
 import { SectionCard } from "@/components/ui/section-card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -39,6 +43,7 @@ import {
   type StudentGrade,
   type StudentTracking,
   type SupportChip,
+  type TherapeuticCompanion,
 } from "@/types"
 import { AccommodationFormDialog } from "./AccommodationFormDialog"
 import { accommodationAppliesToAssessment, describeAccommodationScope } from "./accommodationScope"
@@ -289,13 +294,13 @@ export function StudentTrackingPage() {
             <div className="grid gap-2 text-sm">
               <Row label="Año de ingreso" value={String(student.enrollment_year)} />
               <Row label="Fecha de nacimiento" value={formatShortDate(student.birth_date)} />
-              {/* Screen 10: who accompanies the student now, with role, hours
-                  and days (only the current ones come from the server). */}
+              {/* Screen 10: whether someone accompanies the student now; who
+                  and their role go in the «Acompañante terapéutico» section. */}
               <Row
                 label="Acompañante terapéutico"
                 value={
                   tracking.therapeutic_companions && tracking.therapeutic_companions.length > 0
-                    ? tracking.therapeutic_companions.map(companionSummary).join(" / ")
+                    ? tracking.therapeutic_companions.map((companion) => companion.name).join(", ")
                     : student.has_therapeutic_companion
                       ? "Sí"
                       : "No"
@@ -308,6 +313,9 @@ export function StudentTrackingPage() {
             </div>
           </SectionCard>
 
+          {tracking.therapeutic_companions && tracking.therapeutic_companions.length > 0 && (
+            <CompanionSection companions={tracking.therapeutic_companions} />
+          )}
 
           <SectionCard title="Alertas abiertas">
             {tracking.alerts ? (
@@ -585,28 +593,36 @@ export function StudentTrackingPage() {
 
         {tab === "assessments" && (
           <>
+          {/* F7 of the develop walkthrough (ClickUp 1dfd3mc6fjv, R4): each
+              row says its subject, no «Variante», and the card says what it
+              lists, apart from «Clases y evaluaciones» below. */}
           <SectionCard title="Evaluaciones recientes" bare={tracking.recent_assessments.length > 0}>
             {tracking.recent_assessments.length === 0 ? (
               <EmptyState icon={FileText} message="Sin evaluaciones recientes." />
             ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="pl-6">Tipo</TableHead>
-                    <TableHead>Variante</TableHead>
-                    <TableHead className="pr-6">Fecha</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {tracking.recent_assessments.map((assessment) => (
-                    <TableRow key={assessment.id}>
-                      <TableCell className="pl-6">{assessmentTypeLabels[assessment.type]}</TableCell>
-                      <TableCell>{assessment.variant_number ?? "—"}</TableCell>
-                      <TableCell className="pr-6">{formatShortDate(assessment.created_at)}</TableCell>
+              <>
+                <p className="px-6 pb-3 text-sm text-muted-foreground">
+                  Las últimas evaluaciones creadas en sus grupos, de cualquier materia.
+                </p>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="pl-6">Materia</TableHead>
+                      <TableHead>Tipo</TableHead>
+                      <TableHead className="pr-6">Creada el</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHeader>
+                  <TableBody>
+                    {tracking.recent_assessments.map((assessment) => (
+                      <TableRow key={assessment.id}>
+                        <TableCell className="pl-6">{assessment.subject_name ?? "—"}</TableCell>
+                        <TableCell>{assessmentTypeLabels[assessment.type]}</TableCell>
+                        <TableCell className="pr-6">{formatShortDate(assessment.created_at)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </>
             )}
           </SectionCard>
 
@@ -620,37 +636,43 @@ export function StudentTrackingPage() {
             </p>
           )}
 
-          <SectionCard
-            title="Desempeño por materia"
-            action={
-              // A teacher limited to their own subjects gets no general
-              // average (the server sends null): only their subjects' ones.
-              tracking.grades_view.restricted && tracking.grades_view.mode === "own_subject" ? undefined : (
-                <OverallAverageBadge value={tracking.overall_average} />
-              )
-            }
-          >
-            {tracking.by_subject.length === 0 ? (
-              <p className="text-muted-foreground">Sin evaluaciones por materia.</p>
-            ) : (
-              <ul className="grid gap-2">
-                {tracking.by_subject.map((subject) => (
-                  <li
-                    key={subject.subject_id}
-                    className="flex items-center justify-between gap-3 rounded-md border p-3 text-sm"
-                  >
-                    <span className="font-medium">{subject.subject_name}</span>
-                    <span className="tabular-nums text-muted-foreground">
-                      {subject.average} ·{" "}
-                      {subject.assessment_count === 1
-                        ? "1 evaluación"
-                        : `${subject.assessment_count} evaluaciones`}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </SectionCard>
+          {/* Hidden while the student has results recorded as a scale level
+              (Primaria): a level is never averaged, and the averages sketch is
+              not there yet, so it never says «0 evaluaciones» over loaded
+              levels (ClickUp 1dfd3mc6exj). */}
+          {!tracking.by_subject.some((subject) => (subject.scale_level_count ?? 0) > 0) && (
+            <SectionCard
+              title="Desempeño por materia"
+              action={
+                // A teacher limited to their own subjects gets no general
+                // average (the server sends null): only their subjects' ones.
+                tracking.grades_view.restricted && tracking.grades_view.mode === "own_subject" ? undefined : (
+                  <OverallAverageBadge value={tracking.overall_average} />
+                )
+              }
+            >
+              {tracking.by_subject.length === 0 ? (
+                <p className="text-muted-foreground">Sin evaluaciones por materia.</p>
+              ) : (
+                <ul className="grid gap-2">
+                  {tracking.by_subject.map((subject) => (
+                    <li
+                      key={subject.subject_id}
+                      className="flex items-center justify-between gap-3 rounded-md border p-3 text-sm"
+                    >
+                      <span className="font-medium">{subject.subject_name}</span>
+                      <span className="tabular-nums text-muted-foreground">
+                        {subject.average} ·{" "}
+                        {subject.assessment_count === 1
+                          ? "1 evaluación"
+                          : `${subject.assessment_count} evaluaciones`}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </SectionCard>
+          )}
 
           <SectionCard title="Calificaciones" bare={tracking.grades.length > 0}>
             {tracking.grades.length === 0 ? (
@@ -694,6 +716,10 @@ export function StudentTrackingPage() {
           </SectionCard>
 
 
+          {/* Every class and assessment of the student's groups, with
+              filters, for Psicopedagogía and Dirección (ClickUp 1dfd3mc6fjv,
+              delivery 2). */}
+          {isSchoolWideStaff(user) && <WorkListSection scope={{ kind: "student", id: studentId }} />}
           </>
         )}
 
@@ -799,6 +825,53 @@ function OverallAverageBadge({ value }: { value: number | null }) {
 
 function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+/**
+ * «Acompañante terapéutico» (screen 10, ClickUp 1dfd3mc4bge delivery 2): each
+ * current companion with hours and days, and their role for this student —
+ * a row per subject («Todas» or one) and moment, with what the companion does.
+ * Everyone who sees the file gets the full rows, Dirección included (Eitán,
+ * 03/12); the column only hides if a payload comes without `activity`.
+ */
+function CompanionSection({ companions }: { companions: TherapeuticCompanion[] }) {
+  return (
+    <SectionCard title="Acompañante terapéutico">
+      <div className="grid gap-4">
+        {companions.map((companion) => {
+          const rows = companion.specifications ?? []
+          const withActivity = rows.some((row) => row.activity !== undefined)
+          return (
+            <div key={companion.id} className="grid gap-2" data-testid="companion-section">
+              <p className="text-sm font-medium">{companionSummary(companion)}</p>
+              {rows.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Sin rol especificado.</p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Materia</TableHead>
+                      <TableHead>Momento</TableHead>
+                      {withActivity && <TableHead>Qué hace el acompañante</TableHead>}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {rows.map((row) => (
+                      <TableRow key={row.id}>
+                        <TableCell>{specificationSubject(row)}</TableCell>
+                        <TableCell>{row.moment || "—"}</TableCell>
+                        {withActivity && <TableCell>{row.activity ?? "—"}</TableCell>}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </SectionCard>
+  )
 }
 
 function Row({ label, value }: { label: string; value: string }) {

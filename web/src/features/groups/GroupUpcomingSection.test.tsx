@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import * as followApi from "@/features/calendar/followApi"
 import * as upcomingApi from "./upcomingApi"
-import { GroupUpcomingPage } from "./GroupUpcomingPage"
+import { GroupUpcomingRedirect, GroupUpcomingSection } from "./GroupUpcomingSection"
 
 const upcoming: upcomingApi.GroupUpcoming = {
   group: { id: 3, name: "5°A" },
@@ -18,10 +18,8 @@ const upcoming: upcomingApi.GroupUpcoming = {
 
 function renderPage() {
   return render(
-    <MemoryRouter initialEntries={["/clases/3/proximas"]}>
-      <Routes>
-        <Route path="/clases/:id/proximas" element={<GroupUpcomingPage />} />
-      </Routes>
+    <MemoryRouter>
+      <GroupUpcomingSection groupId={3} />
     </MemoryRouter>,
   )
 }
@@ -30,17 +28,17 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe("GroupUpcomingPage", () => {
+describe("GroupUpcomingSection", () => {
   it("lists the group's next classes and assessments, each with its link and «Seguir»", async () => {
     const fetch = vi.spyOn(upcomingApi, "fetchGroupUpcoming").mockResolvedValue(upcoming)
     const follow = vi.spyOn(followApi, "setFollowing").mockResolvedValue(true)
     const user = userEvent.setup()
     renderPage()
 
-    expect(await screen.findByText("Próximas clases y evaluaciones — 5°A")).toBeInTheDocument()
+    expect(await screen.findByText(/Seguí una y queda en tu calendario/)).toBeInTheDocument()
     expect(fetch).toHaveBeenCalledWith(3)
     expect(screen.getByRole("link", { name: "Matemática · Fracciones equivalentes" })).toHaveAttribute("href", "/clase/77")
-    expect(screen.getByRole("link", { name: /Volver al perfil del grupo/ })).toHaveAttribute("href", "/clases/3/seguimiento")
+    expect(screen.getByRole("link", { name: "Todas las evaluaciones" })).toHaveAttribute("href", "/clases/3/evaluaciones")
     // The assessment is already followed; the class is not.
     expect(screen.getByRole("button", { name: "Dejar de seguir" })).toBeInTheDocument()
 
@@ -62,5 +60,18 @@ describe("GroupUpcomingPage", () => {
     renderPage()
 
     expect(await screen.findByText("No pudimos cargar las próximas clases y evaluaciones.")).toBeInTheDocument()
+  })
+
+  it("sends the old page of its own to the «Programa y cobertura» tab of the profile", async () => {
+    render(
+      <MemoryRouter initialEntries={["/clases/3/proximas"]}>
+        <Routes>
+          <Route path="/clases/:id/proximas" element={<GroupUpcomingRedirect />} />
+          <Route path="/clases/:id/seguimiento" element={<p>Perfil del grupo</p>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText("Perfil del grupo")).toBeInTheDocument()
   })
 })

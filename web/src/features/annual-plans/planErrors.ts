@@ -1,4 +1,12 @@
 import { isAxiosError } from "axios"
+import type { AnnualPlanSummary, NewAnnualPlan } from "./annualPlansApi"
+
+/** The teacher's plan for the same group, subject and year, if it is in the list. */
+export function findSamePlan(plans: AnnualPlanSummary[], input: NewAnnualPlan): AnnualPlanSummary | undefined {
+  return plans.find(
+    (plan) => plan.group.id === input.group_id && plan.subject.id === input.subject_id && plan.year === input.year,
+  )
+}
 
 /**
  * Maps the field that failed on the server to a Spanish message (the
@@ -13,6 +21,9 @@ export function createPlanError(err: unknown): string {
   }
   if (errors.curricular_framework_id) {
     return "Ese marco curricular ya no está disponible para el colegio."
+  }
+  if (errors.year) {
+    return "Escribí el año del programa, entre 2000 y 2100."
   }
   return "No pudimos crear el programa. Probá de nuevo."
 }

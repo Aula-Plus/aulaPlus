@@ -82,7 +82,7 @@ describe("ClassPage", () => {
     // Back goes where the group's classes and assessments are, never to «Nueva clase».
     expect(screen.getByRole("link", { name: /Clases y evaluaciones del grupo/ })).toHaveAttribute(
       "href",
-      "/clases/1/proximas",
+      "/clases/1/seguimiento?solapa=programa",
     )
     expect(screen.getByText("¿Se dio lo que planificaste?")).toBeInTheDocument()
 

@@ -120,12 +120,13 @@ return [
     |--------------------------------------------------------------------------
     |
     | Max attempts per minute allowed on the /login endpoint (per IP), enforced
-    | by the "login" rate limiter (see AppServiceProvider). Keep this strict in
-    | production as a brute-force defence; raise LOGIN_MAX_ATTEMPTS only in local
-    | dev, where repeated logins during testing otherwise trip the limit fast.
+    | by the "login" rate limiter (see AppServiceProvider). Every request counts,
+    | successful ones too, and a whole school usually shares one public IP, so
+    | this must cover a staff arriving at once. Failed attempts are limited
+    | separately, per email and IP, in LoginRequest.
     |
     */
 
-    'login_max_attempts' => (int) env('LOGIN_MAX_ATTEMPTS', 6),
+    'login_max_attempts' => (int) env('LOGIN_MAX_ATTEMPTS', 30),
 
 ];

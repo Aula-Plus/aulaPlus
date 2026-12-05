@@ -19,9 +19,11 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { MultiSelect } from "@/components/ui/multi-select"
 import { PageHeader } from "@/components/ui/page-header"
+import { RequestErrorNotice } from "@/components/ui/request-error-notice"
 import { SectionCard } from "@/components/ui/section-card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { canUploadMaterials, isSchoolWideStaff } from "@/lib/permissions"
+import { describeRequestError, type RequestErrorInfo } from "@/lib/requestError"
 import { cn } from "@/lib/utils"
 import {
   materialTypeLabels,
@@ -33,6 +35,7 @@ import {
 } from "@/types"
 import * as materialsApi from "./materialsApi"
 import type { MaterialsTab } from "./materialsApi"
+import { serverFileMessage, TOO_LARGE_MESSAGE, UPLOAD_ACCEPT, uploadFileProblem } from "./uploadLimits"
 
 const TABS: { id: MaterialsTab; label: string }[] = [
   { id: "generated", label: "Lo generado" },
@@ -99,6 +102,25 @@ function serverMessage(err: unknown): string | undefined {
   if (!response?.status || response.status >= 500) return undefined
   const firstError = response.data?.errors ? Object.values(response.data.errors)[0]?.[0] : undefined
   return firstError ?? response.data?.message
+}
+
+/**
+ * Spanish text for a refused upload field. The server's own texts are never
+ * shown: Laravel's defaults come in English (APP_LOCALE=en).
+ */
+function uploadFieldMessage(fieldErrors: Record<string, string[]>): string {
+  const fields = Object.keys(fieldErrors)
+  if (fields.some((field) => field === "group_id" || field === "subject_id")) {
+    return "Elegí un grupo y una materia en los que trabajes."
+  }
+  if (fields.includes("title")) return "Escribí un título de hasta 200 caracteres."
+  if (fields.includes("type")) return "Elegí el tipo de material."
+  if (fields.some((field) => field.startsWith("tags"))) return "Usá hasta 10 etiquetas, de hasta 40 caracteres cada una y sin repetir."
+  if (fields.some((field) => field.startsWith("curricular_item_ids"))) return "Elegí elementos del programa de esta materia."
+  if (fields.includes("confirm_no_student_data")) {
+    return "Para proponerlo al catálogo, confirmá que revisaste que no tenga datos de alumnos."
+  }
+  return "Revisá los datos del formulario."
 }
 
 /** «none» is the «Sin grado» folder in the URL and the selects. */
@@ -795,6 +817,10 @@ function UploadForm({
   const [confirmed, setConfirmed] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [fileError, setFileError] = useState<string | null>(null)
+  const [requestError, setRequestError] = useState<{ info: RequestErrorInfo; message?: string; publish: boolean } | null>(
+    null,
+  )
 
   const group = options.groups.find((candidate) => String(candidate.id) === groupId)
   const subjects = options.subjects.filter((subject) => group?.subject_ids.includes(subject.id))
@@ -823,8 +849,12 @@ function UploadForm({
       setError("Completá el archivo, el grupo, la materia y el título.")
       return
     }
-    setSaving(true)
     setError(null)
+    setRequestError(null)
+    const problem = uploadFileProblem(file)
+    setFileError(problem)
+    if (problem) return
+    setSaving(true)
     try {
       const saved = await materialsApi.uploadMaterial({
         file,
@@ -842,7 +872,22 @@ function UploadForm({
       })
       onSaved({ ...saved, subject_id: Number(subjectId) })
     } catch (err) {
-      setError(serverMessage(err) ?? "No pudimos guardar el material.")
+      const info = describeRequestError(err)
+      if (info.kind === "too_large") {
+        setFileError(TOO_LARGE_MESSAGE)
+      } else if (info.kind === "validation" && info.fieldErrors.file) {
+        setFileError(serverFileMessage(info.fieldErrors.file))
+      } else if (info.kind === "validation") {
+        setError(uploadFieldMessage(info.fieldErrors))
+      } else if (info.kind === "forbidden") {
+        setRequestError({
+          info,
+          message: "No tenés permiso para subir materiales a ese grupo y materia. Si deberías poder, pedíselo a Dirección.",
+          publish,
+        })
+      } else {
+        setRequestError({ info, publish })
+      }
     } finally {
       setSaving(false)
     }
@@ -864,9 +909,19 @@ function UploadForm({
           <Input
             id="material-file"
             type="file"
-            accept=".pdf,.docx,.pptx,.xlsx,.odt,.odp,.ods,.png,.jpg,.jpeg"
-            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+            accept={UPLOAD_ACCEPT}
+            onChange={(event) => {
+              setFile(event.target.files?.[0] ?? null)
+              setFileError(null)
+            }}
+            aria-invalid={fileError ? true : undefined}
+            aria-describedby={fileError ? "material-file-error" : undefined}
           />
+          {fileError && (
+            <p id="material-file-error" role="alert" className="text-sm text-destructive">
+              {fileError}
+            </p>
+          )}
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="grid gap-1.5">
@@ -977,6 +1032,13 @@ function UploadForm({
           <p role="alert" className="text-sm text-destructive">
             {error}
           </p>
+        )}
+        {requestError && (
+          <RequestErrorNotice
+            error={requestError.info}
+            message={requestError.message}
+            onRetry={() => void save(requestError.publish)}
+          />
         )}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={saving}>
