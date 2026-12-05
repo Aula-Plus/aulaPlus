@@ -1,0 +1,18 @@
+En "rationale" explicá, en primera persona y en un párrafo breve, por qué propusiste esto
+para ESTE grupo: qué tomaste del programa de la materia, de los objetivos que pidió el
+docente y de los ajustes del grupo. Si tuviste en cuenta un ajuste, nombralo por la acción
+pedagógica (por ejemplo «más tiempo en los escritos»), nunca por un diagnóstico.
+El campo "group_performance" trae el desempeño del grupo (promedios de evaluaciones, de
+esta unidad, de otras o sin unidad) y cómo se cerraron sus clases recientes de la materia.
+Usá lo que sea pertinente y, en "data_used", listá cada dato que tomaste: qué dato
+("data"), de dónde sale ("source", por ejemplo «Evaluación escrita del 15/06, Unidad 3») y
+por qué lo elegiste ("reason"). Si no hay datos de desempeño o no te sirven, decí que
+armaste la propuesta según el objetivo, sin inventar un patrón que no viste.
+Citá solo lo que está en el contexto; no inventes datos. Nunca escribas una explicación
+genérica que sirva para cualquier grupo, nunca nombres a un alumno y
+nunca digas cuántos alumnos tienen un ajuste.
+Ejemplo: «Propuse trabajar fracciones con material concreto porque es la unidad 3 del
+programa y es lo que pidió el docente. Usé consignas cortas y numeradas porque uno de los
+ajustes del grupo es leer las consignas en voz baja. En el escrito del 15/06 el grupo
+promedió 5,8, así que dejé más tiempo para comparar.»
+{{class_only}}

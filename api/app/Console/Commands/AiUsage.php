@@ -8,8 +8,8 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
 /**
- * AI usage of the last N days across all schools, per provider, model and
- * feature: calls, errors, tokens, estimated cost and average latency.
+ * AI usage of the last N days across all schools, per provider, model,
+ * feature and instruction version: calls, errors, tokens, estimated cost and average latency.
  *
  * Usage: php artisan app:ai-usage --days=7
  */
@@ -25,12 +25,13 @@ class AiUsage extends Command
 
         $rows = AiUsageRecord::withoutGlobalScopes()
             ->where('created_at', '>=', now()->subDays($days))
-            ->groupBy('provider', 'model', 'feature')
-            ->orderBy('provider')->orderBy('model')->orderBy('feature')
+            ->groupBy('provider', 'model', 'feature', 'prompt_version')
+            ->orderBy('provider')->orderBy('model')->orderBy('feature')->orderBy('prompt_version')
             ->select([
                 'provider',
                 'model',
                 'feature',
+                'prompt_version',
                 DB::raw('COUNT(*) as calls'),
                 DB::raw("SUM(CASE WHEN outcome <> '".AiCallOutcome::Ok->value."' THEN 1 ELSE 0 END) as errors"),
                 DB::raw('SUM(input_tokens) as input_tokens'),
@@ -48,11 +49,12 @@ class AiUsage extends Command
         }
 
         $this->table(
-            ['Provider', 'Model', 'Feature', 'Calls', 'Errors', 'Input tokens', 'Output tokens', 'Est. cost USD', 'Avg latency ms'],
+            ['Provider', 'Model', 'Feature', 'Version', 'Calls', 'Errors', 'Input tokens', 'Output tokens', 'Est. cost USD', 'Avg latency ms'],
             $rows->map(fn ($row) => [
                 $row->provider,
                 $row->model ?? '—',
                 $row->feature,
+                $row->prompt_version ?? '—',
                 (int) $row->calls,
                 (int) $row->errors,
                 (int) $row->input_tokens,

@@ -44,6 +44,9 @@ class AiClient
      */
     public const INCOMPLETE_STOP_REASONS = ['max_tokens', 'refusal'];
 
+    /** Values accepted for `services.ai.effort` (top-level `output_config.effort`). */
+    public const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+
     public function send(AiCall $call): AiCallResult
     {
         $provider = AiProvider::provider();
@@ -90,6 +93,13 @@ class AiClient
                     'messages' => $messages,
                 ],
             ];
+
+        // Optional reasoning effort (AI_EFFORT). Unset or unknown: nothing is
+        // sent and the model uses its default.
+        $effort = config('services.ai.effort');
+        if (in_array($effort, self::EFFORTS, true)) {
+            $body['output_config'] = ['effort' => $effort];
+        }
 
         $started = hrtime(true);
 
@@ -204,6 +214,7 @@ class AiClient
             DB::transaction(fn () => AiUsageRecord::query()->create([
                 'school_id' => $call->subject->getAttribute('school_id'),
                 'feature' => $call->feature,
+                'prompt_version' => $call->promptVersion,
                 'subject_type' => $call->subject->getMorphClass(),
                 'subject_id' => $call->subject->getKey(),
                 'provider' => $result->provider,

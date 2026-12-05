@@ -184,6 +184,38 @@ it('drops the text of a reply that did not finish', function (string $stopReason
         ->and($result->stopReason)->toBe($stopReason);
 })->with(['max_tokens', 'refusal']);
 
+it('sends no output_config by default', function () {
+    Http::fake(['api.anthropic.com/*' => Http::response(messagesReply(), 200)]);
+
+    app(AiClient::class)->send(clientCall());
+
+    Http::assertSent(fn (Request $request) => ! isset($request['output_config']));
+});
+
+it('sends the configured effort', function (string $provider) {
+    match ($provider) {
+        'bedrock' => useBedrock(),
+        'bedrock-iam' => useBedrockRole(),
+        default => null,
+    };
+    config(['services.ai.effort' => 'low']);
+    Http::fake(['*' => Http::response(messagesReply(), 200)]);
+
+    app(AiClient::class)->send(clientCall());
+
+    Http::assertSent(fn (Request $request) => $request['output_config']['effort'] === 'low'
+        && ! isset($request['thinking']));
+})->with(['anthropic', 'bedrock', 'bedrock-iam']);
+
+it('ignores an effort value outside the allowed list', function () {
+    config(['services.ai.effort' => 'turbo']);
+    Http::fake(['api.anthropic.com/*' => Http::response(messagesReply(), 200)]);
+
+    app(AiClient::class)->send(clientCall());
+
+    Http::assertSent(fn (Request $request) => ! isset($request['output_config']));
+});
+
 function useBedrockRole(?Closure $credentials = null): void
 {
     config([

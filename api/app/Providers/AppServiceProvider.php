@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Contracts\StatusChangeNotifier;
 use App\Listeners\LogLoginUsageEvent;
 use App\Notifications\LogNotifier;
+use App\Services\AI\AiInstructions;
 use App\Services\AI\BedrockRequestSigner;
 use App\Services\SchoolYears\SchoolYearCalendar;
 use App\Support\Tenancy;
@@ -37,6 +38,9 @@ class AppServiceProvider extends ServiceProvider
 
         // Screen 26: the last closed year is read once per request (or job).
         $this->app->scoped(SchoolYearCalendar::class);
+
+        // One instruction set per process: the job and app:ai-eval share it.
+        $this->app->singleton(AiInstructions::class);
 
         // Bedrock with BEDROCK_AUTH=iam: the SDK's default chain resolves the
         // ECS task role (or a local AWS profile), memoized and auto-refreshed.

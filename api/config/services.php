@@ -61,6 +61,10 @@ return [
         // model's own output ceiling (128K on Sonnet 5.5 and Haiku 5.5) and
         // usage is measured in ai_usage_records instead (decision 30/11/2026).
         'max_output_tokens' => (int) env('AI_MAX_OUTPUT_TOKENS', 128000),
+        // Optional reasoning effort sent as output_config.effort: low, medium,
+        // high, xhigh or max. Unset (default): nothing is sent, the model
+        // uses its own default. Any other value is ignored.
+        'effort' => env('AI_EFFORT'),
         // USD per million tokens, Bedrock EU, keyed by a substring of the
         // model id. Only applied to Bedrock calls (App\Services\AI\AiPricing).
         'prices' => [

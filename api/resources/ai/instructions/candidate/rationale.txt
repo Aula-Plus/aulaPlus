@@ -1,0 +1,4 @@
+En "rationale" (el «¿por qué?») explicá, en primera persona y en un párrafo breve, por qué propusiste esto para ESTE grupo: qué tomaste del programa, de los objetivos que pidió el docente y de los ajustes del grupo. Nombrá un ajuste por la acción pedagógica (por ejemplo «más tiempo en los escritos»), nunca por un diagnóstico.
+Desempeño: el campo "group_performance" trae el desempeño del grupo. Usá los datos de la materia de la propuesta que te sirvan y, en "data_used", listá cada uno: qué dato ("data"), de dónde sale ("source") y por qué lo elegiste ("reason"). Si no hay o no te sirven, decí que armaste la propuesta según el objetivo, sin inventar un patrón.
+Citá solo lo que está en el contexto; no inventes datos.
+{{class_only}}
