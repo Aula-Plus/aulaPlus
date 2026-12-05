@@ -29,3 +29,14 @@ resource "aws_route53_record" "apex_mx" {
     "50 mx3.zoho.com",
   ]
 }
+
+# DKIM public key Zoho signs outgoing staff mail with (selector "zmail").
+resource "aws_route53_record" "zoho_dkim" {
+  zone_id = aws_route53_zone.main.zone_id
+  name    = "zmail._domainkey.${var.domain}"
+  type    = "TXT"
+  ttl     = 300
+  records = [
+    "v=DKIM1; k=rsa; p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDat+jmKRj3KqonRv6w39AiK2+Hf+n15buNqsP6PHR45zGLfLENceQUny2M6DPIAhp+Qf5vF4WZVJabrHeZHm+Hek9xHgMtLI+HSuupOnEvY6ERtefJ+x344f4uUyx/u57Thm+HdpIxfIo2hzCYDTpAws7Rj+S2+Se9wDGHvnUW+wIDAQAB",
+  ]
+}
