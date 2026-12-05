@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="es-UY">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aula+ · Seguimiento pedagógico para colegios</title>
+  <meta name="description" content="Aula+ reúne el seguimiento pedagógico de cada alumno y grupo, avisa a tiempo cuando alguien necesita apoyo y acompaña a los docentes con un asistente para planificar. Para colegios privados de Uruguay.">
+  <meta property="og:title" content="Aula+ · Seguimiento pedagógico para colegios">
+  <meta property="og:description" content="Seguimiento de cada alumno y grupo, alertas tempranas y un asistente para planificar. Para colegios privados de Uruguay.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://aulaplus.com.uy/">
+  <meta name="theme-color" content="#2b3a42">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="preload" href="/fonts/manrope-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <style>
+    @font-face { font-family: "Manrope"; font-weight: 400; font-style: normal; font-display: swap; src: url("/fonts/manrope-latin-400-normal.woff2") format("woff2"); }
+    @font-face { font-family: "Manrope"; font-weight: 600; font-style: normal; font-display: swap; src: url("/fonts/manrope-latin-600-normal.woff2") format("woff2"); }
+    @font-face { font-family: "Manrope"; font-weight: 700; font-style: normal; font-display: swap; src: url("/fonts/manrope-latin-700-normal.woff2") format("woff2"); }
+
+    :root {
+      --paper: #fbf8f5;
+      --card: #ffffff;
+      --ink: #241e1b;
+      --muted: #7a6f68;
+      --line: #e7dfd8;
+      --clay: #a85a35;
+      --clay-deep: #8c4a2a;
+      --slate: #2b3a42;
+      --slate-text: rgba(255, 255, 255, 0.72);
+      --apricot: #e8946a;
+      --sand: #f3ede7;
+      --success: #3f8f5f;
+      --success-bg: #dff0e4;
+      --warning: #a86f12;
+      --warning-bg: #fbefd9;
+      --radius: 14px;
+      --wrap: 1120px;
+    }
+
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 17px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; }
+    :focus-visible { outline: 3px solid var(--apricot); outline-offset: 3px; border-radius: 6px; }
+
+    .wrap { width: 100%; max-width: var(--wrap); margin: 0 auto; padding: 0 24px; }
+
+    /* Wordmark: the "+" is the brand mark, everywhere. */
+    .mark { font-weight: 700; letter-spacing: -0.02em; text-decoration: none; }
+    .mark b { color: var(--clay); font-weight: 700; }
+
+    /* Header */
+    .top { padding: 22px 0; }
+    .top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .top .mark { font-size: 24px; }
+    .top nav a { font-weight: 600; font-size: 15px; text-decoration: none; padding: 8px 2px; border-bottom: 2px solid transparent; }
+    .top nav a:hover { border-bottom-color: var(--clay); }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex; align-items: center; gap: 10px;
+      background: var(--clay); color: #fff;
+      font-weight: 600; font-size: 16px; text-decoration: none;
+      padding: 14px 22px; border-radius: 999px;
+      transition: background-color .15s ease;
+    }
+    .btn:hover { background: var(--clay-deep); }
+    .btn svg { width: 18px; height: 18px; }
+
+    /* Hero */
+    .hero { padding: 48px 0 88px; }
+    .hero .wrap { display: grid; grid-template-columns: 1.08fr .92fr; gap: 56px; align-items: center; }
+    .eyebrow { font-size: 14px; font-weight: 600; color: var(--clay); letter-spacing: .02em; margin: 0 0 18px; }
+    h1 {
+      font-size: clamp(36px, 5.2vw, 60px);
+      line-height: 1.06; letter-spacing: -0.035em; font-weight: 700;
+      margin: 0 0 24px; max-width: 13ch;
+    }
+    h1 em { font-style: normal; color: var(--clay); }
+    .lede { font-size: 19px; color: #4a403b; max-width: 34em; margin: 0 0 32px; }
+    .hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; }
+    .hero-actions small { color: var(--muted); font-size: 15px; }
+
+    /* Signature: a group profile, the screen the product is built around. */
+    .profile {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      box-shadow: 0 1px 0 rgba(36, 30, 27, .04), 0 24px 48px -28px rgba(43, 58, 66, .45);
+      overflow: hidden;
+    }
+    .profile-head { background: var(--slate); color: #fff; padding: 18px 22px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+    .profile-head span { color: var(--slate-text); font-size: 13px; font-weight: 600; }
+    .profile-head strong { font-size: 18px; letter-spacing: -0.01em; }
+    .profile-head strong b { color: var(--apricot); font-weight: 700; }
+    .profile-body { padding: 8px 22px 22px; }
+    .row { padding: 16px 0; border-bottom: 1px solid var(--line); }
+    .row:last-child { border-bottom: 0; padding-bottom: 0; }
+    .row-label { display: flex; justify-content: space-between; font-size: 14px; color: var(--muted); font-weight: 600; margin-bottom: 10px; }
+    .row-label em { font-style: normal; color: var(--ink); }
+    .units { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+    .units i { height: 10px; border-radius: 3px; background: var(--sand); }
+    .units i.done { background: var(--clay); }
+    .units i.now { background: repeating-linear-gradient(135deg, var(--clay) 0 4px, #c98a6a 4px 8px); }
+    .scale { display: flex; height: 10px; border-radius: 5px; overflow: hidden; }
+    .scale i:nth-child(1) { flex: 46; background: var(--success); }
+    .scale i:nth-child(2) { flex: 38; background: #c9a24a; }
+    .scale i:nth-child(3) { flex: 16; background: #d77a57; }
+    .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--muted); margin-top: 8px; }
+    .legend span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+    .legend .a::before { background: var(--success); }
+    .legend .b::before { background: #c9a24a; }
+    .legend .c::before { background: #d77a57; }
+    .note { display: flex; gap: 12px; align-items: flex-start; border-radius: 12px; padding: 12px 14px; font-size: 14.5px; line-height: 1.45; }
+    .note + .note { margin-top: 10px; }
+    .note svg { flex: none; width: 18px; height: 18px; margin-top: 2px; }
+    .note strong { display: block; font-weight: 600; }
+    .note span { color: var(--muted); }
+    .note.alert { background: var(--warning-bg); color: var(--ink); }
+    .note.alert svg { color: var(--warning); }
+    .note.ai { background: var(--sand); }
+    .note.ai svg { color: var(--clay); }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .profile { animation: rise .7s cubic-bezier(.2, .7, .2, 1) both .15s; }
+      .units i.done { animation: fill .5s ease both; transform-origin: left; }
+      .units i.done:nth-child(2) { animation-delay: .45s; } .units i.done:nth-child(3) { animation-delay: .55s; }
+      .units i.done:nth-child(1) { animation-delay: .35s; }
+      @keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+      @keyframes fill { from { transform: scaleX(0); } to { transform: none; } }
+    }
+
+    /* What it does */
+    .does { background: var(--slate); color: #fff; padding: 88px 0; }
+    .does h2, .who h2, .care h2, .contact h2 { font-size: clamp(28px, 3.4vw, 40px); line-height: 1.12; letter-spacing: -0.03em; margin: 0 0 16px; font-weight: 700; }
+    .does .intro { color: var(--slate-text); max-width: 36em; margin: 0 0 48px; font-size: 18px; }
+    .pillars { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border-top: 1px solid rgba(255,255,255,.18); }
+    .pillar { padding: 32px 40px 8px 0; }
+    .pillar + .pillar { padding-left: 40px; border-left: 1px solid rgba(255,255,255,.18); }
+    .pillar h3 { font-size: 22px; letter-spacing: -0.02em; margin: 0 0 12px; }
+    .pillar h3 b { color: var(--apricot); }
+    .pillar p { color: var(--slate-text); margin: 0 0 18px; }
+    .pillar ul { list-style: none; margin: 0; padding: 0; }
+    .pillar li { padding: 10px 0 10px 26px; position: relative; border-top: 1px solid rgba(255,255,255,.1); }
+    .pillar li::before { content: "+"; position: absolute; left: 2px; top: 8px; color: var(--apricot); font-weight: 700; }
+
+    /* Who uses it */
+    .who { padding: 96px 0 72px; }
+    .who .sub { color: var(--muted); max-width: 34em; margin: 0 0 40px; font-size: 18px; }
+    .roles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+    .role { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 26px; }
+    .role h3 { margin: 0 0 8px; font-size: 19px; letter-spacing: -0.01em; }
+    .role p { margin: 0; color: #4a403b; font-size: 16px; }
+
+    /* Data care */
+    .care { padding: 24px 0 96px; }
+    .care-box { background: var(--sand); border-radius: 22px; padding: 48px; display: grid; grid-template-columns: .9fr 1.1fr; gap: 48px; }
+    .care-box p.sub { color: #4a403b; margin: 0; }
+    .care ul { list-style: none; margin: 0; padding: 0; }
+    .care li { padding: 16px 0; border-bottom: 1px solid #e3d8ce; display: grid; grid-template-columns: 22px 1fr; gap: 14px; }
+    .care li:first-child { padding-top: 4px; }
+    .care li:last-child { border-bottom: 0; }
+    .care li svg { width: 20px; height: 20px; color: var(--clay); margin-top: 3px; }
+    .care li strong { display: block; font-weight: 600; }
+    .care li span { color: #5c514b; font-size: 16px; }
+
+    /* Contact */
+    .contact { padding: 0 0 104px; }
+    .contact .wrap { text-align: center; }
+    .contact p { color: #4a403b; margin: 0 auto 28px; max-width: 30em; font-size: 18px; }
+    .contact .address { display: block; margin-top: 16px; color: var(--muted); font-size: 15px; }
+
+    footer { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--muted); font-size: 14px; }
+    footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; }
+    footer .mark { color: var(--ink); }
+
+    @media (max-width: 900px) {
+      .hero { padding: 24px 0 64px; }
+      .hero .wrap { grid-template-columns: 1fr; gap: 44px; }
+      .pillars { grid-template-columns: 1fr; }
+      .pillar { padding-right: 0; }
+      .pillar + .pillar { padding-left: 0; border-left: 0; border-top: 1px solid rgba(255,255,255,.18); }
+      .roles { grid-template-columns: 1fr; }
+      .care-box { grid-template-columns: 1fr; padding: 32px 24px; gap: 24px; }
+      .does { padding: 64px 0; }
+      .who { padding: 72px 0 56px; }
+    }
+    @media (max-width: 420px) {
+      .wrap { padding: 0 16px; }
+      .profile-body { padding: 4px 16px 18px; }
+      .profile-head { padding: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <a class="mark" href="/" aria-label="Aula+, inicio">Aula<b>+</b></a>
+      <nav aria-label="Principal"><a href="#contacto">Contacto</a></nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="wrap">
+        <div>
+          <p class="eyebrow">Para colegios privados de Uruguay</p>
+          <h1>Cada alumno, cada grupo, <em>a la vista.</em></h1>
+          <p class="lede">Aula+ reúne el seguimiento pedagógico de tu colegio en un solo lugar, avisa a tiempo cuando un alumno necesita apoyo y le da a cada docente un asistente para planificar sus clases.</p>
+          <div class="hero-actions">
+            <a class="btn" href="mailto:felipekelmanzon@aulaplus.com.uy?subject=Quiero%20conocer%20Aula%2B">
+              Pedir una demostración
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 10h11m-4-4 4 4-4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </a>
+            <small>Te respondemos nosotros, no un formulario.</small>
+          </div>
+        </div>
+
+        <figure class="profile" role="img" aria-label="Ejemplo del perfil de un grupo en Aula+: avance del programa anual, resultados de la última evaluación, una alerta sobre ajustes y una propuesta de clase del asistente." style="margin:0">
+          <div class="profile-head" aria-hidden="true">
+            <strong>6.º B · Lengua</strong>
+            <span>Perfil del grupo</span>
+          </div>
+          <div class="profile-body" aria-hidden="true">
+            <div class="row">
+              <div class="row-label">Programa anual <em>Unidad 4 de 7</em></div>
+              <div class="units"><i class="done"></i><i class="done"></i><i class="done"></i><i class="now"></i><i></i><i></i><i></i></div>
+            </div>
+            <div class="row">
+              <div class="row-label">Última evaluación <em>28 alumnos</em></div>
+              <div class="scale"><i></i><i></i><i></i></div>
+              <div class="legend"><span class="a">Logrado</span><span class="b">En proceso</span><span class="c">Inicial</span></div>
+            </div>
+            <div class="row">
+              <div class="note alert">
+                <svg viewBox="0 0 20 20" fill="currentColor"><path d="M10 2 1 18h18L10 2Zm-1 6h2v5H9V8Zm0 6.5h2v2H9v-2Z"/></svg>
+                <div><strong>2 alumnos necesitan revisar sus ajustes</strong><span>Psicopedagogía ya lo tiene en su bandeja.</span></div>
+              </div>
+              <div class="note ai">
+                <svg viewBox="0 0 20 20" fill="currentColor"><path d="M10 1.5 12 8l6.5 2-6.5 2-2 6.5L8 12l-6.5-2L8 8l2-6.5Z"/></svg>
+                <div><strong>Propuesta de clase para el jueves</strong><span>La revisás y decidís qué queda.</span></div>
+              </div>
+            </div>
+          </div>
+        </figure>
+      </div>
+    </section>
+
+    <section class="does" aria-labelledby="does-title">
+      <div class="wrap">
+        <h2 id="does-title">Dos herramientas que comparten la misma información</h2>
+        <p class="intro">Lo que registra el equipo del colegio sirve a la vez para seguir a cada alumno y para planificar mejor. Nadie carga lo mismo dos veces.</p>
+        <div class="pillars">
+          <article class="pillar">
+            <h3>Seguimiento institucional</h3>
+            <p>Dirección y psicopedagogía ven cómo evoluciona cada alumno y cada grupo, sin pedir planillas.</p>
+            <ul>
+              <li>Evaluaciones, observaciones y ajustes de cada alumno, en su ficha</li>
+              <li>Tendencias por grupo y por materia</li>
+              <li>Alertas tempranas cuando alguien necesita apoyo</li>
+            </ul>
+          </article>
+          <article class="pillar">
+            <h3>Asistente para docentes</h3>
+            <p>Ayuda a planificar siguiendo el Diseño Universal para el Aprendizaje (DUA). <b>La IA propone; el docente decide.</b></p>
+            <ul>
+              <li>Programa anual, unidades y objetivos</li>
+              <li>Propuestas de clase y de evaluación para revisar</li>
+              <li>Tiene en cuenta los ajustes del grupo al proponer</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="who" aria-labelledby="who-title">
+      <div class="wrap">
+        <h2 id="who-title">Pensado para todo el equipo pedagógico</h2>
+        <p class="sub">Cada persona entra con su usuario y ve lo que su rol necesita.</p>
+        <div class="roles">
+          <article class="role">
+            <h3>Dirección</h3>
+            <p>Una mirada de todo el colegio: grupos, evolución y alertas, al día.</p>
+          </article>
+          <article class="role">
+            <h3>Docentes</h3>
+            <p>Sus grupos, sus clases y el asistente para planificar, en un solo lugar.</p>
+          </article>
+          <article class="role">
+            <h3>Psicopedagogía</h3>
+            <p>Los ajustes y el seguimiento de cada alumno, con acceso solo para quien corresponde.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="care" aria-labelledby="care-title">
+      <div class="wrap">
+        <div class="care-box">
+          <div>
+            <h2 id="care-title">Datos de menores, tratados como tales</h2>
+            <p class="sub">Aula+ guarda información sensible sobre niños y adolescentes. La protegemos desde el diseño, no como un agregado.</p>
+          </div>
+          <ul>
+            <li>
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 2 3 5v5c0 4 3 7 7 8 4-1 7-4 7-8V5l-7-3Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+              <div><strong>Alojados en la Unión Europea</strong><span>Los datos se guardan en servidores en Irlanda, bajo normas de protección de datos exigentes.</span></div>
+            </li>
+            <li>
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="4" y="9" width="12" height="8" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9" stroke="currentColor" stroke-width="1.8"/></svg>
+              <div><strong>Cada rol ve lo suyo</strong><span>Los informes y ajustes psicopedagógicos solo los ve quien trabaja con ellos.</span></div>
+            </li>
+            <li>
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 1.5 12 8l6.5 2-6.5 2-2 6.5L8 12l-6.5-2L8 8l2-6.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+              <div><strong>El asistente no conoce a los alumnos</strong><span>Trabaja con información del grupo, nunca con nombres.</span></div>
+            </li>
+            <li>
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="7" r="3.2" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 17c1-3 3.6-4.5 6.5-4.5s5.5 1.5 6.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+              <div><strong>Los alumnos no tienen usuario</strong><span>Son fichas que maneja el equipo del colegio; ningún alumno entra a la plataforma.</span></div>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="contact" id="contacto" aria-labelledby="contact-title">
+      <div class="wrap">
+        <h2 id="contact-title">¿Querés verlo funcionando en tu colegio?</h2>
+        <p>Escribinos y coordinamos una demostración con tu equipo.</p>
+        <a class="btn" href="mailto:felipekelmanzon@aulaplus.com.uy?subject=Quiero%20conocer%20Aula%2B">Escribinos</a>
+        <span class="address">felipekelmanzon@aulaplus.com.uy</span>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span><span class="mark">Aula<b>+</b></span> · Montevideo, Uruguay</span>
+      <span>© 2026 Aula+</span>
+    </div>
+  </footer>
+</body>
+</html>
