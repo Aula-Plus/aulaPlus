@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { MemoryRouter } from "react-router-dom"
+import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { CalendarItem, User } from "@/types"
 import * as calendarApi from "./calendarApi"
@@ -80,14 +80,16 @@ describe("TodayInCalendar", () => {
       "Salón",
       "Abrir",
     ])
+    // «Qué» also carries «group · room» for a phone, where those columns hide (PA-139).
     expect(within(rows[2]).getAllByRole("cell").map((c) => c.textContent)).toEqual([
       "08:30",
-      "Matemática",
+      "Matemática5°A · Aula 12",
       "5°A",
       "Aula 12",
       "Abrir",
     ])
-    // A class opens its own screen (15, ClickUp 86e3jujh0).
+    // A class opens its own screen (15, ClickUp 86e3jujh0): from its name and from «Abrir».
+    expect(within(rows[2]).getByRole("link", { name: "Matemática" })).toHaveAttribute("href", "/clase/1")
     expect(within(rows[2]).getByRole("link", { name: "Abrir" })).toHaveAttribute("href", "/clase/1")
     // A class without a time is listed without one.
     expect(within(rows[1]).getAllByRole("cell")[0]).toHaveTextContent("—")
@@ -99,6 +101,23 @@ describe("TodayInCalendar", () => {
     expect(to).toBe("2026-12-15")
     expect(types).not.toContain("task")
     expect(types).toContain("class")
+  })
+
+  it("opens the item when any part of its row is touched (N1)", async () => {
+    vi.spyOn(calendarApi, "fetchCalendar").mockResolvedValue([item({ key: "class-1", id: 1, time: "08:30", place: "Aula 12" })])
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route path="/" element={<TodayInCalendar user={teacher} />} />
+          <Route path="/clase/:id" element={<p>Clase abierta</p>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    const row = (await screen.findAllByRole("row"))[1]
+    await userEvent.click(within(row).getByText("08:30"))
+
+    expect(await screen.findByText("Clase abierta")).toBeInTheDocument()
   })
 
   it("shows Direction its institutional events with where they happen", async () => {

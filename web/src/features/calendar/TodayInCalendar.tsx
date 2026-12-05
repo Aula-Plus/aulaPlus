@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from "react"
-import { Link } from "react-router-dom"
-import { CalendarDays } from "lucide-react"
+import { Link, useNavigate } from "react-router-dom"
+import { CalendarDays, ChevronRight } from "lucide-react"
 import { EmptyState } from "@/components/ui/empty-state"
 import { SectionCard } from "@/components/ui/section-card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -59,6 +59,7 @@ export function TodayInCalendar({
   // hidden per person («Ocultar»), the same preference as the Calendar's.
   const showsTotal = isPsychopedagogue(user)
   const [totalOn, setTotalOn] = useState<boolean | null>(null)
+  const navigate = useNavigate()
   const [totalError, setTotalError] = useState<string | null>(null)
   const [items, setItems] = useState<CalendarItem[] | null>(null)
   const [assessmentsToday, setAssessmentsToday] = useState<number | null>(null)
@@ -180,17 +181,19 @@ export function TodayInCalendar({
             </div>
           ) : (
             <Table>
-              <TableHeader>
+              {/* On a phone the table reads as a list: no column names, group and
+                  room under «Qué», and the whole row opens the item (PA-139, N1). */}
+              <TableHeader className="hidden sm:table-header-group">
                 <TableRow>
                   <TableHead className="pl-6">Hora</TableHead>
                   <TableHead>Qué</TableHead>
                   {teacher ? (
                     <>
-                      <TableHead>Grupo</TableHead>
-                      <TableHead>Salón</TableHead>
+                      <TableHead className="hidden sm:table-cell">Grupo</TableHead>
+                      <TableHead className="hidden sm:table-cell">Salón</TableHead>
                     </>
                   ) : (
-                    <TableHead>Dónde</TableHead>
+                    <TableHead className="hidden sm:table-cell">Dónde</TableHead>
                   )}
                   <TableHead className="pr-6">
                     <span className="sr-only">Abrir</span>
@@ -200,29 +203,51 @@ export function TodayInCalendar({
               <TableBody>
                 {items.map((item) => {
                   const link = calendarItemLink(item)
+                  const where = (teacher ? [item.group?.name, item.place] : [item.place]).filter(Boolean).join(" · ")
                   return (
-                    <TableRow key={item.key}>
-                      <TableCell className="pl-6 tabular-nums">{item.time ?? "—"}</TableCell>
+                    <TableRow
+                      key={item.key}
+                      className={link ? "cursor-pointer" : undefined}
+                      onClick={(event) => {
+                        // The whole row opens the item; a click on its own link already does.
+                        if (link && !(event.target as HTMLElement).closest("a")) navigate(link)
+                      }}
+                    >
+                      <TableCell className="pl-6 align-top tabular-nums sm:align-middle">{item.time ?? "—"}</TableCell>
                       <TableCell>
-                        <span className="font-medium">{calendarItemWhat(item)}</span>
+                        {link ? (
+                          <Link to={link} className="font-medium underline-offset-4 hover:underline">
+                            {calendarItemWhat(item)}
+                          </Link>
+                        ) : (
+                          <span className="font-medium">{calendarItemWhat(item)}</span>
+                        )}
                         <CalendarItemTopic item={item} />
                         {item.type !== "class" && (
                           <span className="ml-2 text-xs text-muted-foreground">{calendarItemTypeLabel(item)}</span>
                         )}
+                        {where && <span className="block text-sm text-muted-foreground sm:hidden">{where}</span>}
                       </TableCell>
                       {teacher ? (
                         <>
-                          <TableCell>{item.group?.name ?? "—"}</TableCell>
-                          <TableCell>{item.place ?? "—"}</TableCell>
+                          <TableCell className="hidden sm:table-cell">{item.group?.name ?? "—"}</TableCell>
+                          <TableCell className="hidden sm:table-cell">{item.place ?? "—"}</TableCell>
                         </>
                       ) : (
-                        <TableCell>{item.place ?? "—"}</TableCell>
+                        <TableCell className="hidden sm:table-cell">{item.place ?? "—"}</TableCell>
                       )}
                       <TableCell className="pr-6 text-right">
                         {link && (
-                          <Link to={link} className="text-sm text-primary underline-offset-4 hover:underline">
-                            Abrir
-                          </Link>
+                          <>
+                            <Link
+                              to={link}
+                              tabIndex={-1}
+                              className="hidden text-sm text-primary underline-offset-4 hover:underline sm:inline"
+                            >
+                              Abrir
+                            </Link>
+                            <ChevronRight aria-hidden="true" className="ml-auto size-4 text-muted-foreground sm:hidden" />
+                          </>
                         )}
                       </TableCell>
                     </TableRow>
