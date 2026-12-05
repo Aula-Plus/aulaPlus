@@ -578,28 +578,36 @@ export function StudentTrackingPage() {
 
         {tab === "assessments" && (
           <>
+          {/* F7 of the develop walkthrough (ClickUp 1dfd3mc6fjv, R4): each
+              row says its subject, no «Variante», and the card says what it
+              lists, apart from «Clases y evaluaciones» below. */}
           <SectionCard title="Evaluaciones recientes" bare={tracking.recent_assessments.length > 0}>
             {tracking.recent_assessments.length === 0 ? (
               <EmptyState icon={FileText} message="Sin evaluaciones recientes." />
             ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="pl-6">Tipo</TableHead>
-                    <TableHead>Variante</TableHead>
-                    <TableHead className="pr-6">Fecha</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {tracking.recent_assessments.map((assessment) => (
-                    <TableRow key={assessment.id}>
-                      <TableCell className="pl-6">{assessmentTypeLabels[assessment.type]}</TableCell>
-                      <TableCell>{assessment.variant_number ?? "—"}</TableCell>
-                      <TableCell className="pr-6">{formatShortDate(assessment.created_at)}</TableCell>
+              <>
+                <p className="px-6 pb-3 text-sm text-muted-foreground">
+                  Las últimas evaluaciones creadas en sus grupos, de cualquier materia.
+                </p>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="pl-6">Materia</TableHead>
+                      <TableHead>Tipo</TableHead>
+                      <TableHead className="pr-6">Creada el</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHeader>
+                  <TableBody>
+                    {tracking.recent_assessments.map((assessment) => (
+                      <TableRow key={assessment.id}>
+                        <TableCell className="pl-6">{assessment.subject_name ?? "—"}</TableCell>
+                        <TableCell>{assessmentTypeLabels[assessment.type]}</TableCell>
+                        <TableCell className="pr-6">{formatShortDate(assessment.created_at)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </>
             )}
           </SectionCard>
 

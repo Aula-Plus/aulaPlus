@@ -82,7 +82,7 @@ class StudentTrackingController extends Controller
 
         return new StudentTrackingResource([
             'student' => $student,
-            'assessments' => $this->hydrate(Assessment::class, $cached['assessments']),
+            'assessments' => $this->hydrate(Assessment::class, $cached['assessments'])->load('subject:id,name'),
             // Subjects are loaded per request (not cached): the Resource filters
             // accommodations by the viewer's subjects and renders their scope.
             'accommodations' => $this->hydrate(Accommodation::class, $cached['accommodations'])->load('subjects'),

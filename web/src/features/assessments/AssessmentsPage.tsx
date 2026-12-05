@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react"
 import { Controller, useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
-import { useParams, useSearchParams } from "react-router-dom"
+import { useLocation, useParams, useSearchParams } from "react-router-dom"
 import { ChevronDown, ClipboardList } from "lucide-react"
 import { useAuth } from "@/features/auth/AuthContext"
 import { canManageAssessments, isSchoolWideStaff } from "@/lib/permissions"
@@ -26,7 +26,7 @@ import { useCreationJourney } from "@/features/tracking/creationJourney"
 import * as assessmentsApi from "./assessmentsApi"
 import { AssessmentResultsEditor } from "./AssessmentResultsEditor"
 import { FollowButton } from "@/features/calendar/FollowButton"
-import { FROM_MY_ASSESSMENTS, MY_ASSESSMENTS_PATH, groupWorkPath } from "@/features/my-work/myWorkApi"
+import { FROM_MY_ASSESSMENTS, MY_ASSESSMENTS_PATH, groupWorkPath, returnPath } from "@/features/my-work/myWorkApi"
 
 const ASSESSMENT_TYPES = Object.keys(assessmentTypeLabels) as [AssessmentType, ...AssessmentType[]]
 
@@ -63,6 +63,7 @@ export function AssessmentsPage() {
   const { id } = useParams<{ id: string }>()
   // Opened from «Mis evaluaciones» (ClickUp 1dfd3mc6fjv): «volver» goes there.
   const [searchParams] = useSearchParams()
+  const location = useLocation()
   const fromMyAssessments = searchParams.get("desde") === FROM_MY_ASSESSMENTS
   const groupId = Number(id)
   const { user } = useAuth()
@@ -70,7 +71,7 @@ export function AssessmentsPage() {
   // Dirección go back to the group's classes and assessments (ClickUp
   // 1dfd3mc6fjv, delivery 2); otherwise to the group profile.
   const back = fromMyAssessments
-    ? { to: MY_ASSESSMENTS_PATH, label: "Mis evaluaciones" }
+    ? { to: returnPath(location.state, MY_ASSESSMENTS_PATH), label: "Mis evaluaciones" }
     : isSchoolWideStaff(user)
       ? { to: groupWorkPath(groupId, "assessments"), label: "Clases y evaluaciones del grupo" }
       : { to: `/clases/${groupId}/seguimiento`, label: "Volver al perfil del grupo" }

@@ -53,3 +53,23 @@ it('returns per-subject averages and an overall average', function () {
     expect($bySubject['Matemática']['assessment_count'])->toBe(2);
     expect((float) $bySubject['Inglés']['average'])->toBe(10.0);
 });
+
+it('names the subject of each recent assessment (ClickUp 1dfd3mc6fjv, F7)', function () {
+    $math = Subject::factory()->for($this->group->school)->create(['name' => 'Matemática']);
+    Assessment::factory()->for($this->group)->create(['subject_id' => $math->id]);
+
+    actingAs($this->director);
+
+    getJson("/api/v1/students/{$this->student->id}/tracking")
+        ->assertOk()
+        ->assertJsonPath('data.recent_assessments.0.subject_name', 'Matemática');
+});
+
+it('does not open another school\'s student tracking (ClickUp 1dfd3mc6fjv)', function () {
+    $other = Group::factory()->create();
+    $outsider = Student::factory()->for($other->school)->create();
+
+    actingAs($this->director);
+
+    getJson("/api/v1/students/{$outsider->id}/tracking")->assertNotFound();
+});
