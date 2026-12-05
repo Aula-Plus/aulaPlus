@@ -4,8 +4,9 @@
 # The Zoho organization lives in Zoho's US data center, so no student data may
 # be sent by email: it is shared only inside Aula+.
 #
-# Route 53 holds one TXT record set per name, so every apex TXT value (Zoho
-# verification now, the SPF record later) goes in this list.
+# Moving to another provider later means changing only the records below.
+
+# Route 53 holds one TXT record set per name, so every apex TXT value goes here.
 resource "aws_route53_record" "apex_txt" {
   zone_id = aws_route53_zone.main.zone_id
   name    = var.domain
@@ -13,5 +14,18 @@ resource "aws_route53_record" "apex_txt" {
   ttl     = 300
   records = [
     "zoho-verification=zb56406963.zmverify.zoho.com",
+    "v=spf1 include:zohomail.com ~all",
+  ]
+}
+
+resource "aws_route53_record" "apex_mx" {
+  zone_id = aws_route53_zone.main.zone_id
+  name    = var.domain
+  type    = "MX"
+  ttl     = 300
+  records = [
+    "10 mx.zoho.com",
+    "20 mx2.zoho.com",
+    "50 mx3.zoho.com",
   ]
 }
