@@ -21,7 +21,6 @@ import {
   MessageSquare,
   Home,
   Scale,
-  Sparkles,
   TriangleAlert,
   LifeBuoy,
   TrendingUp,
@@ -35,7 +34,6 @@ import {
   canOpenIndicators,
   canOpenPsychopedagogySpace,
   canEditScreeningTestDesign,
-  canGenerateClasses,
   canListOwnWork,
   canManageGradesVisibility,
   canManageAlertSettings,
@@ -62,6 +60,11 @@ export interface NavItem {
    * "Notificaciones"). Omitted or 0 means no count is rendered.
    */
   badge?: number
+  /**
+   * Other paths that also mark this entry as the current one (e.g. «Clases»
+   * stays highlighted on its «Nueva clase» tab and on a class).
+   */
+  activePaths?: string[]
 }
 
 export interface NavSection {
@@ -112,15 +115,24 @@ export function buildNavSections(
         // Screen 12 — Programa anual (ClickUp 1dfd3mc4bg8): the teacher builds
         // their plans; Psicopedagogía and Dirección read every plan.
         ...(user ? [{ to: "/programa-anual", label: "Programa anual", icon: CalendarRange }] : []),
-        // Screen 14 «Nueva clase» (ClickUp 86e3jujh0): the direct entry, for
-        // teachers only — the unit entry is in the Programa anual.
-        ...(canGenerateClasses(user) ? [{ to: "/nueva-clase", label: "Nueva clase", icon: Sparkles }] : []),
-        // «Mis clases» and «Mis evaluaciones» (ClickUp 1dfd3mc6fjv): the
-        // teacher's own lists, with filters.
+        // «Clases» and «Evaluaciones» (ClickUp 1dfd3mc6fjv, delivery 3): the
+        // teacher's two entries, each with two tabs — «Mis clases» / «Nueva
+        // clase» and «Mis evaluaciones» / «Nueva evaluación». Creating is a
+        // tab, never a loose entry of its own.
         ...(canListOwnWork(user)
           ? [
-              { to: "/mis-clases", label: "Mis clases", icon: BookOpenCheck },
-              { to: "/mis-evaluaciones", label: "Mis evaluaciones", icon: ClipboardCheck },
+              {
+                to: "/mis-clases",
+                label: "Clases",
+                icon: BookOpenCheck,
+                activePaths: ["/nueva-clase", "/propuesta-de-clase/", "/clase/"],
+              },
+              {
+                to: "/mis-evaluaciones",
+                label: "Evaluaciones",
+                icon: ClipboardCheck,
+                activePaths: ["/nueva-evaluacion"],
+              },
             ]
           : []),
         // Screen 19 «Materiales» (ClickUp 1dfd3mc4bgx): every role; what

@@ -106,6 +106,28 @@ export async function fetchScopedAssessments(scope: WorkScope, filters: MyWorkFi
 export const MY_CLASSES_PATH = "/mis-clases"
 export const MY_ASSESSMENTS_PATH = "/mis-evaluaciones"
 
+/** «Nueva evaluación» tab of «Evaluaciones» (ClickUp 1dfd3mc6fjv, delivery 3). */
+export const NEW_ASSESSMENT_PATH = "/nueva-evaluacion"
+
+/**
+ * Router state a list passes to the screen it opens, so «volver» comes back
+ * to the same list with its filters and page (ClickUp 1dfd3mc6fjv, R2).
+ */
+export interface ListReturnState {
+  from: string
+}
+
+/**
+ * Where «volver» goes: the list (with its query string) the screen was opened
+ * from, when it is the expected list; otherwise that list without filters.
+ * Only an in-app path under `base` is accepted.
+ */
+export function returnPath(state: unknown, base: string): string {
+  const from = (state as Partial<ListReturnState> | null)?.from
+  if (typeof from !== "string") return base
+  return from === base || from.startsWith(`${base}?`) ? from : base
+}
+
 /** Query flag on the group's assessments screen when opened from «Mis evaluaciones». */
 export const FROM_MY_ASSESSMENTS = "mis-evaluaciones"
 

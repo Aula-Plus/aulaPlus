@@ -14,6 +14,7 @@ import { RequestErrorNotice } from "@/components/ui/request-error-notice"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useAuth } from "@/features/auth/AuthContext"
 import { isTeacher } from "@/lib/permissions"
+import { WorkTabs } from "@/features/my-work/WorkTabs"
 import { canRetry, describeRequestError, type RequestErrorInfo } from "@/lib/requestError"
 import { formatShortDate } from "@/lib/utils"
 import {
@@ -71,11 +72,14 @@ export function NewClassPage() {
   return (
     <div className="grid gap-6">
       <PageHeader
-        title="Nueva clase"
+        // For a teacher, «Nueva clase» is a tab of «Clases» (ClickUp
+        // 1dfd3mc6fjv, delivery 3).
+        title={teacher ? "Clases" : "Nueva clase"}
         description="Pedile a la IA una propuesta de clase para tu grupo. La IA propone; vos decidís qué queda."
       />
       {teacher ? (
         <>
+          <WorkTabs section="classes" active="new" />
           <NewClassForm />
           <MyClassesCard />
         </>

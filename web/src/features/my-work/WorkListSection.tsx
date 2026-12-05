@@ -78,6 +78,13 @@ export function WorkListSection({ scope, initialKind = "classes" }: { scope: Wor
   return (
     <SectionCard title="Clases y evaluaciones" bare>
       <div className="grid gap-4 px-6 pb-4">
+        {/* Says what this list is, apart from «Evaluaciones recientes» on the
+            student's profile (ClickUp 1dfd3mc6fjv, F7). */}
+        <p className="text-sm text-muted-foreground">
+          {scope.kind === "student"
+            ? "Todas las clases y evaluaciones de los grupos en que estuvo, de cualquier año, con filtros."
+            : "Todas las clases y evaluaciones de este grupo, con filtros."}
+        </p>
         <div role="group" aria-label="Qué ver" className="flex flex-wrap gap-1">
           {(["classes", "assessments"] as const).map((option) => (
             <Button
