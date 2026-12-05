@@ -350,6 +350,8 @@ export interface AssessmentSummary {
   id: number
   group_id: number
   subject_id: number
+  /** The subject's name (ClickUp 1dfd3mc6fjv, F7). */
+  subject_name?: string | null
   type: AssessmentType
   variant_number: number | null
   created_at: string | null

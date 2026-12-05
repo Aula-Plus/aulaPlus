@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
-import { Link, useParams } from "react-router-dom"
+import { Link, useLocation, useParams } from "react-router-dom"
 
 import { PageHeader } from "@/components/ui/page-header"
 import { SectionCard } from "@/components/ui/section-card"
@@ -9,7 +9,7 @@ import { formatDateTime, formatShortDate } from "@/lib/utils"
 import type { ObjectiveCoverage } from "@/features/annual-plans/annualPlansApi"
 import { FollowButton } from "@/features/calendar/FollowButton"
 import { useAuth } from "@/features/auth/AuthContext"
-import { MY_CLASSES_PATH, groupWorkPath } from "@/features/my-work/myWorkApi"
+import { MY_CLASSES_PATH, groupWorkPath, returnPath } from "@/features/my-work/myWorkApi"
 import { canListOwnWork } from "@/lib/permissions"
 import { WhyBlock } from "./WhyBlock"
 import {
@@ -32,6 +32,7 @@ import {
 export function ClassPage() {
   const { id } = useParams()
   const { user } = useAuth()
+  const location = useLocation()
   const classId = Number(id)
   const [detail, setDetail] = useState<ClassDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -64,7 +65,8 @@ export function ClassPage() {
     .join(" · ")
 
   const back = canListOwnWork(user)
-    ? { to: MY_CLASSES_PATH, label: "Mis clases" }
+    ? // Back to «Mis clases» as it was: same filters and page (R2).
+      { to: returnPath(location.state, MY_CLASSES_PATH), label: "Mis clases" }
     : detail.group
       ? { to: groupWorkPath(detail.group.id), label: "Clases y evaluaciones del grupo" }
       : { to: "/clases", label: "Volver a grupos" }

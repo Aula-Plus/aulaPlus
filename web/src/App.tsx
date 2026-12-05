@@ -43,6 +43,7 @@ import { NewClassPage } from "@/features/classes/NewClassPage"
 import { ClassProposalPage } from "@/features/classes/ClassProposalPage"
 import { ClassPage } from "@/features/classes/ClassPage"
 import { MyWorkPage } from "@/features/my-work/MyWorkPage"
+import { NewAssessmentPage } from "@/features/my-work/NewAssessmentPage"
 import { PsychopedagogySpacePage } from "@/features/psychopedagogy-space/PsychopedagogySpacePage"
 
 function App() {
@@ -213,6 +214,15 @@ function App() {
             element={
               <ProtectedLayout>
                 <MyWorkPage kind="assessments" />
+              </ProtectedLayout>
+            }
+          />
+          {/* «Nueva evaluación», the second tab of «Evaluaciones» (delivery 3). */}
+          <Route
+            path="/nueva-evaluacion"
+            element={
+              <ProtectedLayout>
+                <NewAssessmentPage />
               </ProtectedLayout>
             }
           />

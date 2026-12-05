@@ -227,6 +227,33 @@ describe("StudentTrackingPage", () => {
     expect(screen.getAllByText("Matemática").length).toBeGreaterThan(0)
   })
 
+  // ClickUp 1dfd3mc6fjv, F7: each recent assessment says its subject, there
+  // is no «Variante», and the card says what it lists.
+  it("names the subject of each recent assessment and drops «Variante»", async () => {
+    const tracking = baseTracking()
+    tracking.recent_assessments = [
+      {
+        id: 10,
+        group_id: 1,
+        subject_id: 3,
+        subject_name: "Ciencias Naturales",
+        type: "written",
+        variant_number: 2,
+        created_at: "2026-08-01T10:00:00+00:00",
+      },
+    ]
+    vi.spyOn(trackingApi, "fetchStudentTracking").mockResolvedValue(tracking)
+    vi.spyOn(trackingApi, "fetchStudentComments").mockResolvedValue([])
+
+    renderPage("teacher")
+    await openTab("Evaluaciones")
+
+    expect(await screen.findByText("Ciencias Naturales")).toBeInTheDocument()
+    expect(screen.getByText("Las últimas evaluaciones creadas en sus grupos, de cualquier materia.")).toBeInTheDocument()
+    expect(screen.queryByRole("columnheader", { name: "Variante" })).not.toBeInTheDocument()
+    expect(screen.getAllByRole("columnheader", { name: "Materia" }).length).toBeGreaterThan(0)
+  })
+
   // ClickUp 1dfd3mc6exj: never «0 evaluaciones» over loaded levels; the card
   // waits for the averages sketch.
   it("hides «Desempeño por materia» when the student has results recorded as a level", async () => {

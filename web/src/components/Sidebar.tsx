@@ -210,7 +210,7 @@ function SidebarContent({ collapsed, onToggleCollapsed, onCloseMobile }: Sidebar
                     cn(
                       "flex items-center gap-3 rounded-md px-2 py-2 text-sm font-semibold transition-colors",
                       collapsed && "justify-center",
-                      isActive
+                      isActive || item.activePaths?.some((path) => location.pathname.startsWith(path))
                         ? "bg-white/10 text-nav-accent"
                         : "text-nav-foreground hover:bg-white/10 hover:text-white",
                     )

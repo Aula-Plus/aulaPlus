@@ -5,7 +5,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { classPath, closingLabels } from "@/features/classes/classesApi"
 import { formatShortDate } from "@/lib/utils"
 import { assessmentTypeLabels, type AssessmentType } from "@/types"
-import { classStatusLabels, groupAssessmentsPath, type MyAssessmentRow, type MyClassRow } from "./myWorkApi"
+import {
+  classStatusLabels,
+  groupAssessmentsPath,
+  type ListReturnState,
+  type MyAssessmentRow,
+  type MyClassRow,
+} from "./myWorkApi"
 
 /**
  * The tables and filter select shared by «Mis clases»/«Mis evaluaciones» and
@@ -20,7 +26,7 @@ function groupAndSubject(row: MyClassRow | MyAssessmentRow): string {
   return [row.subject?.name, group].filter(Boolean).join(" · ") || "—"
 }
 
-export function ClassesTable({ rows }: { rows: MyClassRow[] }) {
+export function ClassesTable({ rows, linkState }: { rows: MyClassRow[]; linkState?: ListReturnState }) {
   return (
     <Table>
       <TableHeader>
@@ -35,7 +41,7 @@ export function ClassesTable({ rows }: { rows: MyClassRow[] }) {
         {rows.map((row) => (
           <TableRow key={row.id}>
             <TableCell className="font-medium">
-              <Link className="text-primary underline-offset-2 hover:underline" to={classPath(row.id)}>
+              <Link className="text-primary underline-offset-2 hover:underline" to={classPath(row.id)} state={linkState}>
                 {row.title}
               </Link>
             </TableCell>
@@ -60,8 +66,11 @@ export function ClassesTable({ rows }: { rows: MyClassRow[] }) {
 export function AssessmentsTable({
   rows,
   assessmentHref = groupAssessmentsPath,
+  linkState,
 }: {
   rows: MyAssessmentRow[]
+  /** Router state for the opened screen, so «volver» keeps this list's filters. */
+  linkState?: ListReturnState
   /** Where an assessment opens: its group's assessments (there is no single-assessment screen yet). */
   assessmentHref?: (groupId: number) => string
 }) {
@@ -80,7 +89,7 @@ export function AssessmentsTable({
           <TableRow key={row.id}>
             <TableCell className="font-medium">
               {row.group ? (
-                <Link className="text-primary underline-offset-2 hover:underline" to={assessmentHref(row.group.id)}>
+                <Link className="text-primary underline-offset-2 hover:underline" to={assessmentHref(row.group.id)} state={linkState}>
                   {row.purpose || assessmentTypeLabels[row.type as AssessmentType]}
                 </Link>
               ) : (
