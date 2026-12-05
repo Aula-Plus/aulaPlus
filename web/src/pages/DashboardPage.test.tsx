@@ -318,6 +318,30 @@ describe("DashboardPage", () => {
       expect(await screen.findByRole("tab", { name: "Hoy, 0 pendientes" })).toBeInTheDocument()
     })
 
+    it("never leaves «!» on «Alertas» without a message: a failed load of the notices shows the shared notice, and «Probar de nuevo» loads them again", async () => {
+      vi.spyOn(alertsApi, "fetchMyAlerts").mockResolvedValue([])
+      const fetchMine = vi
+        .spyOn(scheduledFollowUpsApi, "fetchMyFollowUps")
+        .mockRejectedValueOnce(Object.assign(new Error("500"), { isAxiosError: true, response: { status: 500, data: {} } }))
+        .mockResolvedValueOnce([followUp])
+      vi.spyOn(scheduledFollowUpsApi, "fetchNotifications").mockResolvedValue([overdueNotice])
+
+      renderPage()
+
+      expect(await screen.findByRole("tab", { name: "Alertas, no se pudo cargar" })).toHaveTextContent("!")
+      await openTab("Alertas")
+      const alerts = screen.getByRole("tabpanel", { name: /^Alertas/ })
+      const notice = await within(alerts).findByRole("alert")
+      expect(notice).toHaveTextContent("Algo falló de nuestro lado.")
+
+      await userEvent.click(within(notice).getByRole("button", { name: "Probar de nuevo" }))
+
+      expect(await screen.findByRole("tab", { name: "Alertas, 1 pendiente" })).toBeInTheDocument()
+      expect(within(alerts).queryByRole("alert")).not.toBeInTheDocument()
+      expect(fetchMine).toHaveBeenCalledTimes(2)
+      expect(await screen.findByRole("tab", { name: "Seguimientos, 1 pendiente" })).toBeInTheDocument()
+    })
+
     it("moves with ‹ › and stops at the first and the last tab", async () => {
       emptyInbox()
 

@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button"
+import { RequestErrorNotice } from "@/components/ui/request-error-notice"
 import { SectionCard } from "@/components/ui/section-card"
 import { NoticeText } from "@/features/notifications/NoticeText"
 import { NOTIFICATIONS_LIST_LIMIT } from "./scheduledFollowUpsApi"
@@ -13,7 +14,9 @@ import type { FollowUpsInbox } from "./useFollowUpsInbox"
  * when there are none.
  *
  * `showError`: the Inicio shows a failed «Marcar como leída» here, next to the notice;
- * «Mis seguimientos» shows it at the top of its section.
+ * «Mis seguimientos» shows it at the top of its section. In the Inicio a
+ * failed load of the notices also shows here, with the shared error notice and
+ * «Probar de nuevo», so the «!» of the «Alertas» tab always has a message.
  *
  * `showMarkAll`: the Inicio heads the list with «N avisos sin leer · Marcar
  * todas como leídas» (ClickUp 1dfd3mc2wwz). The server lists at most
@@ -29,6 +32,13 @@ export function FollowUpNotices({
   showMarkAll?: boolean
 }) {
   const { notifications, followUps, dismiss, dismissAll } = inbox
+  if (showError && inbox.loadFailed && inbox.loadErrorInfo) {
+    return (
+      <SectionCard title="Avisos" headingLevel={3}>
+        <RequestErrorNotice error={inbox.loadErrorInfo} onRetry={() => void inbox.reload()} />
+      </SectionCard>
+    )
+  }
   if (notifications.length === 0) return null
 
   // Notices carry ids only; the student's name comes from the pending list.

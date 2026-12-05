@@ -107,7 +107,7 @@ export function DashboardPage() {
         <p className="text-sm text-muted-foreground">Hola, {user.name}</p>
         <PageHeader title="¿Qué tenés que hacer hoy?" description={formatLongDate(new Date())} />
       </div>
-      <div className="flex items-center gap-1 border-b">
+      <div className="flex min-w-0 items-center gap-1 border-b">
         <Button
           type="button"
           variant="ghost"
