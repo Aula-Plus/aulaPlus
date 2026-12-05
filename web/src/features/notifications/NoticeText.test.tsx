@@ -44,3 +44,30 @@ describe("NoticeText for psychopedagogy meetings", () => {
     )
   })
 })
+
+// PTP/PEI co-responsibility (ClickUp 1dfd3mc4bgc delivery 4, PA-177).
+describe("NoticeText for a PTP/PEI", () => {
+  it("tells the co-responsible who edited it and links to it", () => {
+    renderNotice({
+      type: "personal_program_edited",
+      action: "edited",
+      personal_program_id: 7,
+      student_id: 11,
+      edited_by_name: "Mariana López",
+      student_name: "Tobías Correa",
+    })
+    expect(screen.getByText(/Mariana López editó el PTP\/PEI de Tobías Correa/)).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Ver el PTP/PEI" })).toHaveAttribute("href", "/ptp-pei/7")
+  })
+
+  it("says the teacher was made co-responsible, without naming a student it may no longer see", () => {
+    renderNotice({
+      type: "personal_program_edited",
+      action: "created",
+      personal_program_id: 7,
+      student_id: 11,
+      edited_by_name: "Laura Ferrando",
+    })
+    expect(screen.getByText(/Laura Ferrando te sumó como corresponsable del PTP\/PEI de un alumno/)).toBeInTheDocument()
+  })
+})

@@ -12,6 +12,9 @@ import * as subjectsApi from "@/features/subjects/subjectsApi"
 import * as reportFiles from "@/features/reports/openReportFile"
 import type { Accommodation, Role, StudentTracking } from "@/types"
 
+// The PTP/PEI card fetches on its own; it has its own tests.
+vi.mock("@/features/personal-programs/StudentPersonalProgramsCard", () => ({ StudentPersonalProgramsCard: () => null }))
+
 function baseTracking(): StudentTracking {
   return {
     student: {

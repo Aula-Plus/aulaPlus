@@ -12,7 +12,7 @@ use Illuminate\Http\JsonResponse;
 /**
  * «Ajustes y PTP» › Revisión anual (screen 06, ClickUp 1dfd3mc4bgc).
  *
- * Lists the students with accommodations in force (PTP joins when it exists)
+ * Lists the students with accommodations in force or a PTP/PEI
  * and the date and who of their latest review; «Marcar revisado hoy» records
  * today's date and who for the current school year. Nothing is switched off by
  * a missing review (P06-DEC-04): a student without this year's review raises a
@@ -33,7 +33,10 @@ class StudentAnnualReviewController extends Controller
             ->with([
                 'groups' => fn ($groups) => $groups->wherePivot('school_year', $year)->select('groups.id', 'groups.name'),
             ])
-            ->withCount(['accommodations as accommodations_in_force_count' => fn (Builder $accommodations) => $accommodations->effective()])
+            ->withCount([
+                'accommodations as accommodations_in_force_count' => fn (Builder $accommodations) => $accommodations->effective(),
+                'personalPrograms',
+            ])
             ->orderBy('full_name')
             ->get(['id', 'school_id', 'full_name']);
 
@@ -53,6 +56,7 @@ class StudentAnnualReviewController extends Controller
                     'student' => ['id' => $student->id, 'name' => $student->full_name],
                     'group' => $group ? ['id' => $group->id, 'name' => $group->name] : null,
                     'accommodations_in_force_count' => $student->accommodations_in_force_count,
+                    'personal_programs_count' => $student->personal_programs_count,
                     'last_review' => $review ? [
                         'reviewed_on' => $review->reviewed_on->toDateString(),
                         'reviewed_by_name' => $review->reviewedBy?->name,
@@ -106,9 +110,10 @@ class StudentAnnualReviewController extends Controller
      */
     protected function studentsToReview(): Builder
     {
-        return Student::query()->whereHas(
-            'accommodations',
-            fn (Builder $accommodations) => $accommodations->effective(),
-        );
+        // A PTP/PEI has no end date and a yearly review too (P06-PTP-03;
+        // ClickUp 1dfd3mc4bgc delivery 4).
+        return Student::query()->where(fn (Builder $query) => $query
+            ->whereHas('accommodations', fn (Builder $accommodations) => $accommodations->effective())
+            ->orWhereHas('personalPrograms'));
     }
 }

@@ -58,6 +58,7 @@ use App\Http\Controllers\NumericGradeSettingsController;
 use App\Http\Controllers\OfficialScaleController;
 use App\Http\Controllers\OnboardingController;
 use App\Http\Controllers\PersonalEventController;
+use App\Http\Controllers\PersonalProgramController;
 use App\Http\Controllers\PlannerSettingsController;
 use App\Http\Controllers\PsychopedagogyMeetingController;
 use App\Http\Controllers\ReportDocumentController;
@@ -153,6 +154,13 @@ Route::middleware('auth:sanctum')->group(function (): void {
         Route::get('/annual-reviews', [StudentAnnualReviewController::class, 'index']);
         Route::get('/annual-reviews/pending', [StudentAnnualReviewController::class, 'pending']);
         Route::post('/students/{student}/annual-review', [StudentAnnualReviewController::class, 'store']);
+        // PTP/PEI as a personal program (ClickUp 1dfd3mc4bgc delivery 4,
+        // PA-177): the school's list, one student's, and one PTP.
+        Route::get('/personal-programs', [PersonalProgramController::class, 'index']);
+        Route::post('/personal-programs', [PersonalProgramController::class, 'store']);
+        Route::get('/personal-programs/{personalProgram}', [PersonalProgramController::class, 'show'])->whereNumber('personalProgram');
+        Route::patch('/personal-programs/{personalProgram}', [PersonalProgramController::class, 'update'])->whereNumber('personalProgram');
+        Route::get('/students/{student}/personal-programs', [PersonalProgramController::class, 'forStudent']);
         Route::get('/students/{student}/barriers', [StudentBarrierController::class, 'index']);
         Route::post('/students/{student}/barriers', [StudentBarrierController::class, 'store']);
 

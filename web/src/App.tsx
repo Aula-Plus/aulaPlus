@@ -43,6 +43,7 @@ import { NewClassPage } from "@/features/classes/NewClassPage"
 import { ClassProposalPage } from "@/features/classes/ClassProposalPage"
 import { ClassPage } from "@/features/classes/ClassPage"
 import { MyWorkPage } from "@/features/my-work/MyWorkPage"
+import { PersonalProgramPage } from "@/features/personal-programs/PersonalProgramPage"
 import { NewAssessmentPage } from "@/features/my-work/NewAssessmentPage"
 import { PsychopedagogySpacePage } from "@/features/psychopedagogy-space/PsychopedagogySpacePage"
 
@@ -214,6 +215,15 @@ function App() {
             element={
               <ProtectedLayout>
                 <MyWorkPage kind="assessments" />
+              </ProtectedLayout>
+            }
+          />
+          {/* A PTP/PEI (ClickUp 1dfd3mc4bgc delivery 4): new, or one to open. */}
+          <Route
+            path="/ptp-pei/:id"
+            element={
+              <ProtectedLayout>
+                <PersonalProgramPage />
               </ProtectedLayout>
             }
           />

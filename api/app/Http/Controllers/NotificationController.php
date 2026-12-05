@@ -109,7 +109,7 @@ class NotificationController extends Controller
      * a new accommodation in force (screen 22) and a meeting sheet's fragment
      * that landed in the file (screen 10).
      */
-    private const NAMES_STUDENT = ['comment_shared', 'accommodation_confirmed', 'meeting_sheet_fragment'];
+    private const NAMES_STUDENT = ['comment_shared', 'accommodation_confirmed', 'meeting_sheet_fragment', 'personal_program_edited'];
 
     /**
      * A shared-extract notice names the student (ClickUp 86e3qkwnv), but the
