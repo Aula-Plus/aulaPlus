@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react"
 import type { AppNotification, ScheduledFollowUp } from "@/types"
+import { markAllNotificationsRead } from "@/features/notifications/notificationsApi"
 import * as scheduledFollowUpsApi from "./scheduledFollowUpsApi"
 import { refreshUnreadNoticeCount } from "./unreadNotices"
 
@@ -18,6 +19,12 @@ export interface FollowUpsInbox {
   noticeError: string | null
   reload: () => Promise<void>
   dismiss: (id: string) => Promise<void>
+  /**
+   * «Marcar todas como leídas» (Inicio): the same `read-all` as screen 22,
+   * which marks exactly the set this list shows — beyond its cap of 50 too.
+   * On failure the list stays as it was.
+   */
+  dismissAll: () => Promise<void>
 }
 
 export function useFollowUpsInbox(): FollowUpsInbox {
@@ -56,5 +63,16 @@ export function useFollowUpsInbox(): FollowUpsInbox {
     void refreshUnreadNoticeCount()
   }, [])
 
-  return { followUps, notifications, loadFailed, loadError, noticeError, reload, dismiss }
+  const dismissAll = useCallback(async () => {
+    setNoticeError(null)
+    try {
+      await markAllNotificationsRead()
+      setNotifications([])
+    } catch {
+      setNoticeError("No pudimos marcar los avisos como leídos.")
+    }
+    void refreshUnreadNoticeCount()
+  }, [])
+
+  return { followUps, notifications, loadFailed, loadError, noticeError, reload, dismiss, dismissAll }
 }
