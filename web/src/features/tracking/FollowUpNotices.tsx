@@ -19,7 +19,8 @@ import type { FollowUpsInbox } from "./useFollowUpsInbox"
  * «Probar de nuevo», so the «!» of the «Alertas» tab always has a message.
  *
  * `showMarkAll`: the Inicio heads the list with «N avisos sin leer · Marcar
- * todas como leídas» (ClickUp 1dfd3mc2wwz). The server lists at most
+ * todos como leídos» (ClickUp 1dfd3mc2wwz, Eitán 5/12; Notificaciones keeps
+ * «Marcar todas como leídas»). The server lists at most
  * NOTIFICATIONS_LIST_LIMIT, so a full list reads «50+».
  */
 export function FollowUpNotices({
@@ -57,7 +58,7 @@ export function FollowUpNotices({
             onClick={() => void dismissAll()}
             className="text-primary underline-offset-4 hover:underline"
           >
-            Marcar todas como leídas
+            Marcar todos como leídos
           </button>
         </p>
       )}

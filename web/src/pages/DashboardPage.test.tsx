@@ -432,7 +432,7 @@ describe("DashboardPage", () => {
 
       await userEvent.click(await screen.findByRole("tab", { name: "Alertas, 2 pendientes" }))
       expect(screen.getByText("2 avisos sin leer")).toBeVisible()
-      await userEvent.click(screen.getByRole("button", { name: "Marcar todas como leídas" }))
+      await userEvent.click(screen.getByRole("button", { name: "Marcar todos como leídos" }))
 
       expect(markAll).toHaveBeenCalledTimes(1)
       expect(await screen.findByRole("tab", { name: "Alertas, 0 pendientes" })).toBeInTheDocument()

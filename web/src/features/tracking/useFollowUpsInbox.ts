@@ -23,7 +23,7 @@ export interface FollowUpsInbox {
   reload: () => Promise<void>
   dismiss: (id: string) => Promise<void>
   /**
-   * «Marcar todas como leídas» (Inicio): the same `read-all` as screen 22,
+   * «Marcar todos como leídos» (Inicio): the same `read-all` as screen 22,
    * which marks exactly the set this list shows — beyond its cap of 50 too.
    * On failure the list stays as it was.
    */

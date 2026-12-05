@@ -43,7 +43,7 @@ describe("FollowUpNotices in the Inicio", () => {
     renderNotices()
 
     expect(await screen.findByText("2 avisos sin leer")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Marcar todas como leídas" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Marcar todos como leídos" })).toBeInTheDocument()
   })
 
   it("uses the singular for one notice", async () => {
@@ -76,7 +76,7 @@ describe("FollowUpNotices in the Inicio", () => {
     count.mockClear()
 
     renderNotices()
-    await userEvent.click(await screen.findByRole("button", { name: "Marcar todas como leídas" }))
+    await userEvent.click(await screen.findByRole("button", { name: "Marcar todos como leídos" }))
 
     expect(markAll).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(screen.queryByText(/sin leer/)).not.toBeInTheDocument())
@@ -91,7 +91,7 @@ describe("FollowUpNotices in the Inicio", () => {
     vi.spyOn(scheduledFollowUpsApi, "fetchUnreadNotificationCount").mockResolvedValue(2)
 
     renderNotices()
-    await userEvent.click(await screen.findByRole("button", { name: "Marcar todas como leídas" }))
+    await userEvent.click(await screen.findByRole("button", { name: "Marcar todos como leídos" }))
 
     expect(await screen.findByText("No pudimos marcar los avisos como leídos.")).toBeInTheDocument()
     expect(screen.getByText("2 avisos sin leer")).toBeInTheDocument()

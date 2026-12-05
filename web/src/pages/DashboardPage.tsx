@@ -57,7 +57,7 @@ function tabName(label: string, count: BlockCount): string {
  * P10-DEC-08). Its number is dates plus tasks.
  *
  * «Alertas»: alerts and notices together (P01-DEC-03), the «Avisos» below the
- * alerts with «N avisos sin leer · Marcar todas como leídas» on top; its
+ * alerts with «N avisos sin leer · Marcar todos como leídos» on top; its
  * number is open alerts plus unread notices. «Seguimientos» is only the work
  * with a deadline. The page owns the follow-ups/notices state so both blocks
  * share one load, and an alert's way out (which may link a follow-up) reloads it.
@@ -107,11 +107,14 @@ export function DashboardPage() {
         <p className="text-sm text-muted-foreground">Hola, {user.name}</p>
         <PageHeader title="¿Qué tenés que hacer hoy?" description={formatLongDate(new Date())} />
       </div>
+      {/* The arrows hug the tabs (prototype B1); on a phone the three tabs fit
+          and are tapped directly, so the arrows are not shown there. */}
       <div className="flex min-w-0 items-center gap-1 border-b">
         <Button
           type="button"
           variant="ghost"
           size="icon-sm"
+          className="hidden sm:inline-flex"
           aria-label="Pestaña anterior"
           disabled={index === 0}
           onClick={() => select(index - 1)}
@@ -121,7 +124,7 @@ export function DashboardPage() {
         <div
           role="tablist"
           aria-label="Bloques del Inicio"
-          className="flex min-w-0 flex-1 gap-1 overflow-x-auto"
+          className="flex min-w-0 gap-1 overflow-x-auto"
           onKeyDown={onKeyDown}
         >
           {TABS.map((tab) => {
@@ -142,7 +145,7 @@ export function DashboardPage() {
                 tabIndex={selected ? 0 : -1}
                 onClick={() => setActive(tab.id)}
                 className={cn(
-                  "-mb-px flex shrink-0 items-center gap-2 border-b-2 px-3 py-2 text-sm font-medium",
+                  "-mb-px flex shrink-0 items-center gap-2 border-b-2 px-2 py-2 text-sm font-medium sm:px-3",
                   selected
                     ? "border-primary text-foreground"
                     : "border-transparent text-muted-foreground hover:text-foreground",
@@ -168,6 +171,7 @@ export function DashboardPage() {
           type="button"
           variant="ghost"
           size="icon-sm"
+          className="hidden sm:inline-flex"
           aria-label="Pestaña siguiente"
           disabled={index === TABS.length - 1}
           onClick={() => select(index + 1)}
