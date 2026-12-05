@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -61,7 +61,7 @@ function assessment(): Assessment {
   }
 }
 
-function renderPage({ role = "teacher" as Role } = {}) {
+function renderPage({ role = "teacher" as Role, entry = "/clases/1/evaluaciones" } = {}) {
   const value: AuthContextValue = {
     // The authed user is id 1; whether they "own" the group is decided by the
     // teachers list in the mocked group tracking response, not here.
@@ -73,7 +73,7 @@ function renderPage({ role = "teacher" as Role } = {}) {
 
   return render(
     <AuthContext value={value}>
-      <MemoryRouter initialEntries={["/clases/1/evaluaciones"]}>
+      <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/clases/:id/evaluaciones" element={<AssessmentsPage />} />
         </Routes>
@@ -102,6 +102,30 @@ describe("AssessmentsPage", () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it("goes back to «Mis evaluaciones» when opened from there, else to the group profile (ClickUp 1dfd3mc6fjv)", async () => {
+    vi.spyOn(trackingApi, "fetchGroupTracking").mockResolvedValue(groupTracking([1]))
+    vi.spyOn(assessmentsApi, "fetchAssessments").mockResolvedValue([])
+    vi.spyOn(subjectsApi, "fetchGroupAssignments").mockResolvedValue(assignments())
+
+    const { unmount } = renderPage({ entry: "/clases/1/evaluaciones?desde=mis-evaluaciones" })
+    expect(await screen.findByRole("link", { name: /Mis evaluaciones/ })).toHaveAttribute("href", "/mis-evaluaciones")
+    unmount()
+
+    const { unmount: unmountTeacher } = renderPage()
+    expect(await screen.findByRole("link", { name: /Volver al perfil del grupo/ })).toHaveAttribute(
+      "href",
+      "/clases/1/seguimiento",
+    )
+    unmountTeacher()
+
+    // Delivery 2: Psicopedagogía and Dirección go back to the group's list.
+    renderPage({ role: "psychopedagogue" })
+    expect(await screen.findByRole("link", { name: /Clases y evaluaciones del grupo/ })).toHaveAttribute(
+      "href",
+      "/clases/1/seguimiento?solapa=programa&ver=evaluaciones",
+    )
   })
 
   it("reports form_opened and filling_started once per journey and links the save to it", async () => {
@@ -269,5 +293,79 @@ describe("AssessmentsPage", () => {
     expect(screen.queryByRole("button", { name: /crear evaluación/i })).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/calificación de juan pérez/i)).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /guardar calificaciones/i })).not.toBeInTheDocument()
+  })
+
+  describe("deleting an assessment", () => {
+    function failure(status: number) {
+      return Object.assign(new Error(String(status)), { isAxiosError: true, response: { status, data: {} } })
+    }
+
+    async function confirmDelete() {
+      await userEvent.click(await screen.findByRole("button", { name: "Eliminar" }))
+      await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Eliminar" }))
+    }
+
+    beforeEach(() => {
+      vi.spyOn(trackingApi, "fetchGroupTracking").mockResolvedValue(groupTracking([1]))
+      vi.spyOn(assessmentsApi, "fetchAssessments").mockResolvedValue([assessment()])
+      vi.spyOn(subjectsApi, "fetchGroupAssignments").mockResolvedValue(assignments())
+    })
+
+    it("takes the assessment out of the list without asking for the whole list again", async () => {
+      vi.spyOn(assessmentsApi, "deleteAssessment").mockResolvedValue(undefined)
+      renderPage()
+
+      await confirmDelete()
+
+      expect(await screen.findByText("Todavía no hay evaluaciones en este grupo.")).toBeInTheDocument()
+      expect(assessmentsApi.fetchAssessments).toHaveBeenCalledOnce()
+    })
+
+    it("keeps the list on our failure, with the notice above it and «Probar de nuevo»", async () => {
+      const remove = vi
+        .spyOn(assessmentsApi, "deleteAssessment")
+        .mockRejectedValueOnce(failure(500))
+        .mockResolvedValueOnce(undefined)
+      renderPage()
+
+      await confirmDelete()
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "No pudimos eliminar la evaluación: algo falló de nuestro lado.",
+      )
+      expect(screen.getByText("Evaluaciones cargadas")).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: /escrita/i })).toBeInTheDocument()
+      expect(screen.getByText("Evaluaciones — 3° A")).toBeInTheDocument()
+
+      await userEvent.click(screen.getByRole("button", { name: "Probar de nuevo" }))
+
+      expect(await screen.findByText("Todavía no hay evaluaciones en este grupo.")).toBeInTheDocument()
+      expect(remove).toHaveBeenCalledTimes(2)
+      expect(remove).toHaveBeenLastCalledWith(10)
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    })
+
+    it("says who to ask without «Probar de nuevo» when there is no permission", async () => {
+      vi.spyOn(assessmentsApi, "deleteAssessment").mockRejectedValue(failure(403))
+      renderPage()
+
+      await confirmDelete()
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "No podés eliminar esta evaluación: solo puede hacerlo quien la cargó.",
+      )
+      expect(screen.queryByRole("button", { name: "Probar de nuevo" })).not.toBeInTheDocument()
+      expect(screen.getByText("Evaluaciones cargadas")).toBeInTheDocument()
+    })
+
+    it("takes it out silently when someone else already deleted it", async () => {
+      vi.spyOn(assessmentsApi, "deleteAssessment").mockRejectedValue(failure(404))
+      renderPage()
+
+      await confirmDelete()
+
+      expect(await screen.findByText("Todavía no hay evaluaciones en este grupo.")).toBeInTheDocument()
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    })
   })
 })

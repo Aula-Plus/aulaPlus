@@ -726,3 +726,54 @@ it('reads an empty planner as read and empty, and never reads a unit of another 
     expect($foreign['read'])->toBeFalse()
         ->and(json_encode($foreign))->not->toContain('otro colegio');
 });
+
+// ── Unit name, objectives and «solo míos» resources sent to the AI (ClickUp 1dfd3mc6fy9) ─
+
+it('never sends a student name written in the unit name or in a chosen objective', function () {
+    [$school, , $teacher, $group, , $unit, $objective] = unitScreenSetup();
+    $student = Student::factory()->create(['school_id' => $school->id, 'full_name' => 'Ramiro Quintela']);
+    $student->groups()->attach($group, ['school_year' => now()->year]);
+    $unit->update(['name' => 'Ecuaciones con Ramiro']);
+    $objective->forceFill(['description' => 'Que Quintela traduzca un enunciado'])->save();
+
+    $proposal = AIProposal::factory()->create([
+        'school_id' => $school->id,
+        'group_id' => $group->id,
+        'requested_by_id' => $teacher->id,
+        'type' => AIProposalType::ClassSession,
+        'input_parameters' => ['unit_id' => $unit->id, 'unit_objective_ids' => [$objective->id], 'subject_id' => $unit->annualPlan->subject_id, 'duration_minutes' => 45],
+    ]);
+    Tenancy::useSchool($school);
+    $context = app(BuildProposalContext::class)($proposal);
+
+    expect($context['unit']['name'])->toBe('Ecuaciones con …')
+        ->and($context['unit']['chosen_objectives'])->toBe(['Que … traduzca un enunciado'])
+        ->and(json_encode($context, JSON_UNESCAPED_UNICODE))->not->toContain('Ramiro')
+        ->and(json_encode($context, JSON_UNESCAPED_UNICODE))->not->toContain('Quintela');
+});
+
+it('sends the plan teacher\'s own resources only when that teacher asks for the class', function () {
+    [$school, , $teacher, $group, $subject, $unit] = unitScreenSetup();
+    $coTeacher = User::factory()->forSchool($school)->teacher()->create();
+    $group->teachers()->attach($coTeacher, ['subject_id' => $subject->id]);
+
+    Sanctum::actingAs($teacher);
+    $this->postJson("/api/v1/groups/{$group->id}/resources", ['name' => 'Tele', 'visibility' => 'group'])->assertCreated();
+    $this->postJson("/api/v1/groups/{$group->id}/resources", ['name' => 'Mi proyector', 'visibility' => 'own'])->assertCreated();
+
+    Tenancy::useSchool($school);
+    $resourcesFor = function (User $requester) use ($school, $group, $unit): array {
+        $proposal = AIProposal::factory()->create([
+            'school_id' => $school->id,
+            'group_id' => $group->id,
+            'requested_by_id' => $requester->id,
+            'type' => AIProposalType::ClassSession,
+            'input_parameters' => ['unit_id' => $unit->id, 'subject_id' => $unit->annualPlan->subject_id, 'duration_minutes' => 45],
+        ]);
+
+        return app(BuildProposalContext::class)($proposal->refresh())['unit_planner']['values']['resources'];
+    };
+
+    expect($resourcesFor($teacher))->toBe(['Tele', 'Mi proyector'])
+        ->and($resourcesFor($coTeacher))->toBe(['Tele']);
+});

@@ -8,7 +8,9 @@ use App\Models\Group;
 use App\Models\School;
 use App\Models\Student;
 use App\Models\Subject;
+use App\Models\TherapeuticCompanion;
 use App\Models\User;
+use App\Support\Tenancy;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 
@@ -248,4 +250,45 @@ it('counts the open alerts of every student in a single query', function () {
 
     expect($counts)->toEqual([$students[0]->id => 2, $students[1]->id => 1, $students[2]->id => 0])
         ->and($alertQueries)->toHaveCount(1);
+});
+
+// PA-141 (ClickUp 1dfd3mc2wwy, Eitán 03/12): the dot of the «Alumnos» tab —
+// an accommodation in force or a current therapeutic companion (a PTP joins it
+// when it exists) — for psychopedagogy and direction only, never a teacher.
+it('flags the students with support for school-wide roles only', function () {
+    $school = School::factory()->create();
+    $group = Group::factory()->create(['school_id' => $school->id]);
+    $teacher = User::factory()->forSchool($school)->teacher()->create();
+    leadGroup($group, $teacher);
+    $director = User::factory()->forSchool($school)->director()->create();
+    $psychopedagogue = User::factory()->forSchool($school)->psychopedagogue()->create();
+
+    $accommodated = Student::factory()->create(['school_id' => $school->id]);
+    $accompanied = Student::factory()->create(['school_id' => $school->id]);
+    $ended = Student::factory()->create(['school_id' => $school->id]);
+    $none = Student::factory()->create(['school_id' => $school->id]);
+    foreach ([$accommodated, $accompanied, $ended, $none] as $student) {
+        $student->groups()->attach($group, ['school_year' => now()->year]);
+    }
+    Accommodation::factory()->create(['student_id' => $accommodated->id, 'active' => true]);
+    Tenancy::forSchool($school, function () use ($accompanied, $ended) {
+        TherapeuticCompanion::create(['student_id' => $accompanied->id, 'name' => 'Acompañante A', 'weekly_hours' => 4, 'days' => ['monday'], 'role' => 'x']);
+        TherapeuticCompanion::create(['student_id' => $ended->id, 'name' => 'Acompañante B', 'weekly_hours' => 4, 'days' => ['monday'], 'role' => 'x'])
+            ->forceFill(['ended_on' => now()->subDay()->toDateString()])->save();
+    });
+
+    $students = function (User $viewer) use ($group): array {
+        Sanctum::actingAs($viewer);
+
+        return $this->getJson("/api/v1/groups/{$group->id}/tracking")->assertOk()->json('data.students');
+    };
+    $expected = [$accommodated->id => true, $accompanied->id => true, $ended->id => false, $none->id => false];
+
+    foreach ([$director, $psychopedagogue] as $viewer) {
+        expect(collect($students($viewer))->mapWithKeys(fn (array $student) => [$student['id'] => $student['has_support']])->all())
+            ->toEqual($expected);
+    }
+    foreach ($students($teacher) as $student) {
+        expect($student)->not->toHaveKey('has_support');
+    }
 });

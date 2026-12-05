@@ -102,7 +102,7 @@ export function NotificationsPage() {
     <div className="grid gap-8">
       <PageHeader
         title="Notificaciones"
-        description="Alertas y avisos de Aula+ — nunca una conversación sobre un alumno"
+        description="Avisos de Aula+ sobre lo que pasó. Cada uno te lleva a donde podés verlo; las conversaciones sobre un alumno se hacen en su ficha."
       />
 
       <AlertsSection compact />

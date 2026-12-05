@@ -13,8 +13,11 @@ export interface ComparedGroup {
   name: string
   student_count: number
   /**
-   * `average` is null when the subject only has scale-level results (Primaria):
-   * a level is never turned into a number; `level_results_count` says how many.
+   * `average` is the mean of the numeric scores; null when the subject only
+   * has scale-level results (Primaria): a level is never turned into a number.
+   * `levels` counts those results by level, in the scale's order (empty
+   * without level results). `school_average` is the mean through the school's
+   * own equivalence, only when the school shows the number (PA-094).
    */
   subject_averages: {
     subject_id: number
@@ -22,6 +25,8 @@ export interface ComparedGroup {
     average: number | null
     results_count: number
     level_results_count: number
+    levels: { name: string; count: number }[]
+    school_average: number | null
   }[]
   accommodations_by_type: { type: string; category: string | null; student_count: number }[]
   screenings: {

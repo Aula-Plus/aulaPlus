@@ -8,6 +8,7 @@ use App\Models\AccommodationInstanceOverride;
 use App\Models\AssessmentResult;
 use App\Models\AuditLog;
 use App\Models\CalendarEvent;
+use App\Models\School;
 use App\Models\Student;
 use App\Models\User;
 use App\Support\SchoolTime;
@@ -42,17 +43,90 @@ use Illuminate\Support\Facades\Gate;
  */
 class PerformanceTimelineBuilder
 {
-    public function __construct(protected StudentGradeAccess $gradeAccess) {}
+    public function __construct(
+        protected StudentGradeAccess $gradeAccess,
+        protected ResultScales $resultScales,
+        protected RubricTimeline $rubric,
+    ) {}
 
     /**
-     * @return array{results: Collection<int, AssessmentResult>, marks: array<int, array<string, mixed>>}
+     * @return array{results: Collection<int, AssessmentResult>, rubric_results: list<array<string, mixed>>, rubric_scales: list<array<string, mixed>>, numeric_grade_shown: bool, marks: array<int, array<string, mixed>>}
      */
     public function build(Student $student, User $user, ?string $from, ?string $to, ?int $subjectId = null): array
     {
+        $school = School::query()->findOrFail($student->school_id);
+
         return [
             'results' => $this->results($student, $user, $from, $to, $subjectId),
+            'rubric_results' => $this->rubricResults($student, $user, $from, $to, $subjectId),
+            'rubric_scales' => $this->rubric->scalesPayload(
+                $school,
+                // Only the scales used inside the chart's window: levels from
+                // another year never switch the axis of this one.
+                $this->levelResults($student, $user)
+                    ->when($from, fn (Builder $q) => $q->whereDate('assessments.administered_at', '>=', $from))
+                    ->when($to, fn (Builder $q) => $q->whereDate('assessments.administered_at', '<=', $to))
+                    ->distinct()
+                    ->pluck('official_scale_levels.official_scale_id'),
+                $this->rubric->groupsOf($student),
+            ),
+            'numeric_grade_shown' => (bool) $school->show_primary_numeric_grade,
             'marks' => $this->marks($student, $user, $from, $to),
         ];
+    }
+
+    /**
+     * The «Escala de rúbrica» line (PA-088, ClickUp 1dfd3mc6exj): the
+     * results the viewer may see that were recorded as a scale level, in the
+     * same window, subject filter and order as the numeric line. Each point is
+     * the level itself; the number next to it, when the school shows one, is
+     * data only (ResultScales::numericGradeFor) and never places the point.
+     *
+     * @return list<array<string, mixed>>
+     */
+    protected function rubricResults(Student $student, User $user, ?string $from, ?string $to, ?int $subjectId): array
+    {
+        $school = School::query()->findOrFail($student->school_id);
+        $equivalences = $this->resultScales->equivalences($school);
+
+        return $this->levelResults($student, $user)
+            ->when($from, fn (Builder $q) => $q->whereDate('assessments.administered_at', '>=', $from))
+            ->when($to, fn (Builder $q) => $q->whereDate('assessments.administered_at', '<=', $to))
+            ->when($subjectId, fn (Builder $q) => $q->where('assessments.subject_id', $subjectId))
+            ->orderBy('assessments.administered_at')
+            ->orderBy('assessment_results.id')
+            ->select('assessment_results.*', 'official_scale_levels.official_scale_id')
+            ->with('assessment')
+            ->get()
+            ->map(fn (AssessmentResult $result): array => [
+                'assessment_id' => $result->assessment_id,
+                'assessment_type' => $result->assessment->type->value,
+                'administered_at' => $result->assessment->administered_at?->toDateString(),
+                'scale_id' => (int) $result->official_scale_id,
+                'scale_level_id' => $result->official_scale_level_id,
+                'numeric_grade' => $this->resultScales->numericGradeFor($result, $school, $equivalences)['value'],
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * The student's level results the viewer may see (StudentGradeAccess),
+     * joined with their assessment and level.
+     *
+     * @return \Illuminate\Database\Eloquent\Builder<AssessmentResult>
+     */
+    protected function levelResults(Student $student, User $user)
+    {
+        return $this->gradeAccess->restrict(
+            AssessmentResult::query()
+                ->where('assessment_results.student_id', $student->id)
+                ->whereNotNull('assessment_results.official_scale_level_id')
+                ->join('assessments', 'assessments.id', '=', 'assessment_results.assessment_id')
+                ->join('official_scale_levels', 'official_scale_levels.id', '=', 'assessment_results.official_scale_level_id'),
+            $user,
+            $student,
+        );
     }
 
     /**

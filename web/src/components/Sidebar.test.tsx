@@ -8,7 +8,7 @@ import * as scheduledFollowUpsApi from "@/features/tracking/scheduledFollowUpsAp
 import { resetUnreadNoticeCount } from "@/features/tracking/unreadNotices"
 import type { Role } from "@/types"
 
-function renderSidebar(role: Role = "director", logout = vi.fn()) {
+function renderSidebar(role: Role = "director", logout = vi.fn(), path = "/") {
   const value: AuthContextValue = {
     user: { id: 1, name: "Ana", email: "ana@escuela.test", roles: [role] },
     loading: false,
@@ -18,7 +18,7 @@ function renderSidebar(role: Role = "director", logout = vi.fn()) {
 
   render(
     <AuthContext value={value}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         <Sidebar />
       </MemoryRouter>
     </AuthContext>,
@@ -165,17 +165,31 @@ describe("Sidebar", () => {
     expect(screen.queryByRole("link", { name: "Screenings" })).not.toBeInTheDocument()
   })
 
-  it("gives the direct «Nueva clase» entry to teachers only (screen 14)", () => {
+  it("gives teachers «Clases» and «Evaluaciones», and no loose «Nueva clase» entry (ClickUp 1dfd3mc6fjv)", () => {
     renderSidebar("teacher")
-    expect(screen.getByRole("link", { name: "Nueva clase" })).toHaveAttribute("href", "/nueva-clase")
+    expect(screen.getByRole("link", { name: "Clases" })).toHaveAttribute("href", "/mis-clases")
+    expect(screen.getByRole("link", { name: "Evaluaciones" })).toHaveAttribute("href", "/mis-evaluaciones")
+    expect(screen.queryByRole("link", { name: "Nueva clase" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "Mis clases" })).not.toBeInTheDocument()
     cleanup()
 
-    renderSidebar("psychopedagogue")
-    expect(screen.queryByRole("link", { name: "Nueva clase" })).not.toBeInTheDocument()
+    for (const role of ["psychopedagogue", "director"] as const) {
+      renderSidebar(role)
+      expect(screen.queryByRole("link", { name: "Clases" })).not.toBeInTheDocument()
+      expect(screen.queryByRole("link", { name: "Evaluaciones" })).not.toBeInTheDocument()
+      expect(screen.queryByRole("link", { name: "Nueva clase" })).not.toBeInTheDocument()
+      cleanup()
+    }
+  })
+
+  it("keeps «Clases» marked on its «Nueva clase» tab and «Evaluaciones» on «Nueva evaluación»", () => {
+    renderSidebar("teacher", vi.fn(), "/nueva-clase")
+    expect(screen.getByRole("link", { name: "Clases" }).className).toContain("text-nav-accent")
+    expect(screen.getByRole("link", { name: "Evaluaciones" }).className).not.toContain("text-nav-accent")
     cleanup()
 
-    renderSidebar("director")
-    expect(screen.queryByRole("link", { name: "Nueva clase" })).not.toBeInTheDocument()
+    renderSidebar("teacher", vi.fn(), "/nueva-evaluacion")
+    expect(screen.getByRole("link", { name: "Evaluaciones" }).className).toContain("text-nav-accent")
   })
 
   it("shows the adoption link and its section only to a director", () => {

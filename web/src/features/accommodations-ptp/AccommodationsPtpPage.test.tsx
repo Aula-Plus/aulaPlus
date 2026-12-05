@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { AuthContext, type AuthContextValue } from "@/features/auth/AuthContext"
 import * as groupsApi from "@/features/groups/groupsApi"
 import * as trackingApi from "@/features/tracking/trackingApi"
+import * as reportFiles from "@/features/reports/openReportFile"
 import type { AccommodationInboxRow, Role } from "@/types"
 import * as ptpApi from "./accommodationsPtpApi"
 import { AccommodationsPtpPage } from "./AccommodationsPtpPage"
@@ -46,6 +47,17 @@ function row(overrides: Partial<AccommodationInboxRow>): AccommodationInboxRow {
   }
 }
 
+function inbox(overrides: Partial<ptpApi.AccommodationInbox> = {}): ptpApi.AccommodationInbox {
+  return {
+    to_do: [],
+    report_proposals: [],
+    students_status: "in_force",
+    students: [],
+    meta: { current_page: 1, last_page: 1, total: 0 },
+    ...overrides,
+  }
+}
+
 function renderPage(role: Role, path = "/ajustes-y-ptp") {
   const value: AuthContextValue = {
     user: { id: 1, name: "Laura", email: "laura@escuela.test", roles: [role] },
@@ -65,73 +77,116 @@ function renderPage(role: Role, path = "/ajustes-y-ptp") {
 describe("AccommodationsPtpPage", () => {
   afterEach(() => vi.restoreAllMocks())
 
-  it("lists the school's accommodations for psychopedagogy, with who confirmed and the barrier", async () => {
+  it("puts what is pending under «Te toca» and opens the detail to confirm, return or reject (PA-144)", async () => {
+    const user = userEvent.setup()
     vi.spyOn(groupsApi, "fetchGroups").mockResolvedValue([])
-    const fetchInbox = vi.spyOn(ptpApi, "fetchAccommodationInbox").mockResolvedValue({
-      data: [
-        row({}),
-        row({
-          id: 2,
-          type: "Anticipar los cambios de actividad",
-          inbox_status: "pending",
-          review_status: "pending",
-          is_effective: false,
-          proposed_by_name: "Adriana Ruiz",
-          confirmed_by_name: null,
-          barriers: [],
-        }),
-        // In force without a linked barrier: its line says nothing about one.
-        row({ id: 3, type: "Usar calculadora", origin: null, confirmed_by_name: null, barriers: [] }),
-      ],
-      meta: { current_page: 1, last_page: 1, total: 3 },
-      report_proposals: [
-        {
-          report_id: 4,
-          student: { id: 11, name: "Tomás Ibarra" },
-          group: { id: 5, name: "1°EMS-A" },
-          uploaded_on: "2026-11-10",
-          pending_count: 2,
-        },
-      ],
-    })
+    const fetchInbox = vi.spyOn(ptpApi, "fetchAccommodationInbox").mockResolvedValue(
+      inbox({
+        to_do: [
+          row({
+            id: 2,
+            type: "Consigna de un paso",
+            student: { id: 12, name: "Tobías Correa" },
+            group: { id: 1, name: "5.°A" },
+            inbox_status: "pending",
+            review_status: "pending",
+            is_effective: false,
+            proposed_as: "teacher",
+            proposed_by_name: "Carolina Ledesma",
+            observation: "En fracciones, pudo resolver cuando recibió un paso por vez.",
+            confirmed_by_name: null,
+            barriers: [],
+          }),
+        ],
+        report_proposals: [
+          {
+            report_id: 4,
+            student: { id: 11, name: "Tomás Ibarra" },
+            group: { id: 5, name: "1°EMS-A" },
+            uploaded_on: "2026-11-10",
+            pending_count: 2,
+          },
+        ],
+      }),
+    )
 
     renderPage("psychopedagogue")
 
-    expect(await screen.findByText("Lucía Pereyra — 2°EMS-A · Tiempo extendido 25%")).toBeInTheDocument()
-    expect(screen.getByText(/Barrera: lectura de textos largos/)).toBeInTheDocument()
-    // Without a linked barrier nothing is said.
-    expect(await screen.findByText("Lucía Pereyra — 2°EMS-A · Usar calculadora")).toBeInTheDocument()
-    expect(screen.getAllByText(/Barrera:/)).toHaveLength(1)
-    expect(screen.queryByText(/Sin barrera/)).not.toBeInTheDocument()
-    expect(screen.getByRole("heading", { level: 1, name: "Ajustes y PTP/PEI" })).toBeInTheDocument()
-    expect(screen.getByText(/Confirmó Laura Ferrando/)).toBeInTheDocument()
-    expect(screen.getAllByRole("button", { name: "Dar de baja" })).toHaveLength(2)
-    // A direction proposal is reviewed right here.
-    expect(screen.getByText(/Propuesta de Dirección por Adriana Ruiz/)).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "Te toca" })).toBeInTheDocument()
+    expect(screen.getByText("Tobías Correa · 5.°A")).toBeInTheDocument()
+    expect(screen.getByText(/Carolina Ledesma sugirió «Consigna de un paso»/)).toBeInTheDocument()
+    expect(screen.getByText(/pudo resolver cuando recibió un paso por vez/)).toBeInTheDocument()
+    // The actions live in the detail.
+    expect(screen.queryByRole("button", { name: "Confirmar" })).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Revisar propuesta" }))
     expect(screen.getByRole("button", { name: "Confirmar" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Devolver para corregir" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Rechazar" })).toBeInTheDocument()
+
     // A report waiting: date and count, reviewed in the file.
+    expect(screen.getByText(/ajustes por revisar/)).toBeInTheDocument()
     expect(screen.getByText(/Aula\+ interpretó 2 ajustes posibles/)).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "Revisar en la ficha" })).toHaveAttribute(
-      "href",
-      "/alumnos/11/seguimiento",
-    )
+    expect(screen.getByRole("link", { name: "Revisar en la ficha" })).toHaveAttribute("href", "/alumnos/11/seguimiento")
     expect(fetchInbox).toHaveBeenCalledWith({})
+  })
+
+  it("lists the accommodations in force per student, opening on tap with origin, report and barrier", async () => {
+    const user = userEvent.setup()
+    vi.spyOn(groupsApi, "fetchGroups").mockResolvedValue([])
+    vi.spyOn(ptpApi, "fetchAccommodationInbox").mockResolvedValue(
+      inbox({
+        students: [
+          {
+            student: { id: 10, name: "Lucía Pereyra" },
+            group: { id: 3, name: "2°EMS-A" },
+            count: 2,
+            accommodations: [
+              row({ origin_report_id: 8, origin: "Informe psicopedagógico" }),
+              // In force without a linked barrier: its line says nothing about one.
+              row({ id: 3, type: "Usar calculadora", origin: null, confirmed_by_name: null, barriers: [] }),
+            ],
+          },
+        ],
+      }),
+    )
+    const openReport = vi.spyOn(reportFiles, "openReportFile").mockImplementation(() => {})
+
+    renderPage("psychopedagogue")
+
+    expect(await screen.findByText("No tenés nada pendiente.")).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Vigentes por alumno" })).toBeInTheDocument()
+    const studentRow = screen.getByRole("button", { name: /Lucía Pereyra · 2°EMS-A/ })
+    expect(studentRow).toHaveTextContent("2 ajustes")
+    expect(screen.queryByText("Usar calculadora")).not.toBeInTheDocument()
+
+    await user.click(studentRow)
+
+    expect(studentRow).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByText("Usar calculadora")).toBeInTheDocument()
+    expect(screen.getByText(/Origen: Informe psicopedagógico/)).toBeInTheDocument()
+    expect(screen.getByText(/Confirmó Laura Ferrando/)).toBeInTheDocument()
+    expect(screen.getAllByText(/Barrera:/)).toHaveLength(1)
+    expect(screen.queryByText(/Sin barrera/)).not.toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Abrir la ficha" })).toHaveAttribute("href", "/alumnos/10/seguimiento")
+
+    await user.click(screen.getByRole("button", { name: "Abrir informe" }))
+    expect(openReport).toHaveBeenCalledWith(8, expect.any(Function))
   })
 
   it("switches an accommodation off from the inbox", async () => {
     const user = userEvent.setup()
     vi.spyOn(groupsApi, "fetchGroups").mockResolvedValue([])
-    vi.spyOn(ptpApi, "fetchAccommodationInbox").mockResolvedValue({
-      data: [row({})],
-      meta: { current_page: 1, last_page: 1, total: 1 },
-      report_proposals: [],
-    })
+    vi.spyOn(ptpApi, "fetchAccommodationInbox").mockResolvedValue(
+      inbox({
+        students: [{ student: { id: 10, name: "Lucía Pereyra" }, group: null, count: 1, accommodations: [row({})] }],
+      }),
+    )
     const update = vi.spyOn(trackingApi, "updateAccommodation").mockResolvedValue(row({ active: false }))
 
     renderPage("psychopedagogue")
 
-    await user.click(await screen.findByRole("button", { name: "Dar de baja" }))
+    await user.click(await screen.findByRole("button", { name: /Lucía Pereyra/ }))
+    await user.click(screen.getByRole("button", { name: "Dar de baja" }))
     const dialog = await screen.findByRole("dialog")
     await user.click(within(dialog).getByRole("button", { name: "Dar de baja" }))
 
@@ -178,29 +233,42 @@ describe("AccommodationsPtpPage", () => {
     expect(screen.queryByRole("button", { name: "Marcar revisado hoy" })).not.toBeInTheDocument()
   })
 
-  it("pages through the inbox and keeps the filters", async () => {
+  it("pages through the students and keeps the filters", async () => {
     vi.spyOn(groupsApi, "fetchGroups").mockResolvedValue([])
+    const student = (id: number, name: string) => ({
+      student: { id, name },
+      group: null,
+      count: 1,
+      accommodations: [row({ id, student: { id, name } })],
+    })
     const fetchInbox = vi
       .spyOn(ptpApi, "fetchAccommodationInbox")
-      .mockResolvedValueOnce({
-        data: [row({})],
-        meta: { current_page: 1, last_page: 2, total: 51 },
-        report_proposals: [],
-      })
-      .mockResolvedValueOnce({
-        data: [row({ id: 9, type: "Segunda página" })],
-        meta: { current_page: 2, last_page: 2, total: 51 },
-        report_proposals: [],
-      })
+      .mockResolvedValueOnce(inbox({ students: [student(10, "Ana")], meta: { current_page: 1, last_page: 2, total: 26 } }))
+      .mockResolvedValueOnce(
+        inbox({ students: [student(11, "Segunda página")], meta: { current_page: 2, last_page: 2, total: 26 } }),
+      )
 
     renderPage("psychopedagogue")
 
-    expect(await screen.findByText("Página 1 de 2 (51 ajustes)")).toBeInTheDocument()
+    expect(await screen.findByText("Página 1 de 2 (26 alumnos)")).toBeInTheDocument()
     await userEvent.click(screen.getByRole("button", { name: "Siguiente" }))
 
     expect(await screen.findByText(/Segunda página/)).toBeInTheDocument()
     expect(fetchInbox).toHaveBeenLastCalledWith({ page: 2 })
     expect(screen.getByRole("button", { name: "Siguiente" })).toBeDisabled()
+  })
+
+  it("titles the per-student list after the status it shows, and hides it for an open status", async () => {
+    vi.spyOn(groupsApi, "fetchGroups").mockResolvedValue([])
+    vi.spyOn(ptpApi, "fetchAccommodationInbox").mockResolvedValue(inbox({ students_status: "inactive" }))
+    const { unmount } = renderPage("psychopedagogue")
+    expect(await screen.findByRole("heading", { name: "De baja por alumno" })).toBeInTheDocument()
+    unmount()
+
+    vi.spyOn(ptpApi, "fetchAccommodationInbox").mockResolvedValue(inbox({ students_status: null }))
+    renderPage("psychopedagogue")
+    expect(await screen.findByText("No tenés nada pendiente.")).toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: /por alumno/ })).not.toBeInTheDocument()
   })
 
   it.each([

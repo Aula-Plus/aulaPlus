@@ -18,11 +18,31 @@ export interface InboxFilters {
   page?: number
 }
 
+/** What is listed per student below «Te toca»: in force by default. */
+export type InboxStudentsStatus = Extract<AccommodationInboxStatus, "in_force" | "rejected" | "inactive">
+
+/** One student of «Vigentes por alumno», with the accommodations listed. */
+export interface InboxStudent {
+  student: { id: number; name: string }
+  group: { id: number; name: string } | null
+  count: number
+  accommodations: AccommodationInboxRow[]
+}
+
+/**
+ * The inbox in two parts (PA-144, delivery 3): «Te toca» (the open proposals
+ * and the reports with accommodations to review) and, below, the students
+ * with their accommodations — in force, or rejected / switched off when the
+ * status filter asks for them (`students_status`, null when it asks for an
+ * open state).
+ */
 export interface AccommodationInbox {
-  data: AccommodationInboxRow[]
-  /** 50 accommodations per page (AccommodationInboxController::PER_PAGE). */
-  meta: { current_page: number; last_page: number; total: number }
+  to_do: AccommodationInboxRow[]
   report_proposals: InboxReportProposals[]
+  students_status: InboxStudentsStatus | null
+  students: InboxStudent[]
+  /** 25 students per page (AccommodationInboxController::PER_PAGE). */
+  meta: { current_page: number; last_page: number; total: number }
 }
 
 export async function fetchAccommodationInbox(filters: InboxFilters = {}): Promise<AccommodationInbox> {

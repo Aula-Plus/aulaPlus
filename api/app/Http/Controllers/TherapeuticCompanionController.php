@@ -12,10 +12,13 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Screen 10 › Acompañantes (ClickUp 1dfd3mc4bge): who accompanies each
- * student, with weekly hours, days and the companion's role. Psychopedagogy
+ * student, with weekly hours, days and the companion's role for that student
+ * (`specifications`: subject, moment, what the companion does). Psychopedagogy
  * assigns, edits and ends a companion (an end date, never a delete) and reads
  * the history; direction reads the current companions only — the ended ones
- * are left out server-side. A teacher gets 403.
+ * are left out server-side — with the full role rows, what the companion
+ * does included (TherapeuticCompanionPolicy::viewActivity; Eitán, 03/12). A
+ * teacher gets 403.
  */
 class TherapeuticCompanionController extends Controller
 {
@@ -25,8 +28,10 @@ class TherapeuticCompanionController extends Controller
         $year = SchoolTime::today()->year;
         $withHistory = request()->user()->can('viewHistory', TherapeuticCompanion::class);
 
+        $withActivity = request()->user()->can('viewActivity', TherapeuticCompanion::class);
+
         $companions = TherapeuticCompanion::query()
-            ->with(['student' => fn ($student) => $student->select('id', 'school_id', 'full_name')->with([
+            ->with(['specifications.subject:id,name', 'student' => fn ($student) => $student->select('id', 'school_id', 'full_name')->with([
                 'groups' => fn ($groups) => $groups->wherePivot('school_year', $year)->select('groups.id', 'groups.name'),
             ])])
             // A removed (soft-deleted) student's companions are not active.
@@ -39,7 +44,7 @@ class TherapeuticCompanionController extends Controller
             ->get();
 
         return response()->json([
-            'data' => $companions->map(fn (TherapeuticCompanion $companion) => $this->present($companion))->values(),
+            'data' => $companions->map(fn (TherapeuticCompanion $companion) => $this->present($companion, $withActivity))->values(),
         ]);
     }
 
@@ -50,24 +55,31 @@ class TherapeuticCompanionController extends Controller
 
         $companion = DB::transaction(function () use ($request, $student): TherapeuticCompanion {
             $companion = TherapeuticCompanion::create([
-                ...$request->safe()->only(['student_id', 'name', 'weekly_hours', 'days', 'role']),
+                ...$request->safe()->only(['student_id', 'name', 'weekly_hours', 'days']),
                 'created_by_id' => $request->user()->id,
             ]);
+            $this->syncSpecifications($companion, $request->specificationRows() ?? []);
             TherapeuticCompanion::syncStudentFlag($student);
 
             return $companion;
         });
 
-        return response()->json(['data' => $this->present($companion->load('student.groups'))], 201);
+        return response()->json(['data' => $this->present($companion->load(['student.groups', 'specifications.subject']))], 201);
     }
 
     public function update(TherapeuticCompanionRequest $request, TherapeuticCompanion $companion): JsonResponse
     {
         $this->authorize('update', $companion);
 
-        $companion->update($request->safe()->only(['name', 'weekly_hours', 'days', 'role']));
+        DB::transaction(function () use ($request, $companion): void {
+            $companion->update($request->safe()->only(['name', 'weekly_hours', 'days']));
+            $rows = $request->specificationRows();
+            if ($rows !== null) {
+                $this->syncSpecifications($companion, $rows);
+            }
+        });
 
-        return response()->json(['data' => $this->present($companion->load('student.groups'))]);
+        return response()->json(['data' => $this->present($companion->load(['student.groups', 'specifications.subject']))]);
     }
 
     /**
@@ -86,14 +98,30 @@ class TherapeuticCompanionController extends Controller
             }
         });
 
-        return response()->json(['data' => $this->present($companion->load('student.groups'))]);
+        return response()->json(['data' => $this->present($companion->load(['student.groups', 'specifications.subject']))]);
+    }
+
+    /**
+     * Replace every row with `$rows` (the request's, in order). Each row is
+     * its own record, so the companion's school is set by BelongsToSchool.
+     *
+     * @param  list<array<string, mixed>>  $rows
+     */
+    protected function syncSpecifications(TherapeuticCompanion $companion, array $rows): void
+    {
+        $companion->specifications()->get()->each->delete();
+        foreach ($rows as $row) {
+            $companion->specifications()->create($row);
+        }
+        $companion->unsetRelation('specifications');
     }
 
     /**
      * @return array<string, mixed>
      */
-    protected function present(TherapeuticCompanion $companion): array
+    protected function present(TherapeuticCompanion $companion, ?bool $withActivity = null): array
     {
+        $withActivity ??= request()->user()->can('viewActivity', TherapeuticCompanion::class);
         $group = $companion->student?->groups->first();
 
         return [
@@ -103,7 +131,7 @@ class TherapeuticCompanionController extends Controller
             'group' => $group ? ['id' => $group->id, 'name' => $group->name] : null,
             'weekly_hours' => $companion->weekly_hours,
             'days' => $companion->days,
-            'role' => $companion->role,
+            'specifications' => $companion->presentSpecifications($withActivity),
             'ended_on' => $companion->ended_on?->toDateString(),
         ];
     }

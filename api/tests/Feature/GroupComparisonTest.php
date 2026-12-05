@@ -7,6 +7,7 @@ use App\Models\Group;
 use App\Models\OfficialScale;
 use App\Models\School;
 use App\Models\SchoolGrade;
+use App\Models\SchoolScaleEquivalence;
 use App\Models\ScreeningTestApplication;
 use App\Models\ScreeningTestDesign;
 use App\Models\ScreeningTestResult;
@@ -177,6 +178,88 @@ it('tells scale-level results apart from nothing loaded, never turning a level i
         ->assertJsonPath('data.groups.1.subject_averages.1.subject_name', 'Matemática')
         ->assertJsonPath('data.groups.1.subject_averages.1.average', 6)
         ->assertJsonPath('data.groups.1.subject_averages.1.level_results_count', 0);
+});
+
+it('counts Primaria level results by level, with the scale names in order and no number', function () {
+    ['psycho' => $psycho, 'grade' => $grade, 'year' => $year, 'b' => $b, 'school' => $school] = comparisonScenario();
+    $this->seed(OfficialScaleSeeder::class);
+    $scale = OfficialScale::query()->where('key', 'anep_ebi_primary')->with('levels')->firstOrFail();
+    $language = Subject::factory()->create(['school_id' => $school->id, 'name' => 'Lengua']);
+    $test = Assessment::factory()->for($b)->create(['subject_id' => $language->id]);
+    // Two students at the highest level, one at the first; the teacher wrote
+    // numbers next to the levels, which are never averaged.
+    $last = $scale->levels->last();
+    AssessmentResult::factory()->for($test)->for($b->students[0])->create(['score' => null, 'official_scale_level_id' => $last->id, 'numeric_grade' => 10]);
+    AssessmentResult::factory()->for($test)->for($b->students[1])->create(['score' => null, 'official_scale_level_id' => $last->id, 'numeric_grade' => 9]);
+    AssessmentResult::factory()->for($test)->for($b->students[2])->create(['score' => null, 'official_scale_level_id' => $scale->levels[0]->id, 'numeric_grade' => 3]);
+    $school->update(['show_primary_numeric_grade' => true]);
+    Sanctum::actingAs($psycho);
+
+    $expected = $scale->levels->map(fn ($level) => [
+        'name' => $level->name,
+        'count' => match ($level->id) {
+            $last->id => 2,
+            $scale->levels[0]->id => 1,
+            default => 0,
+        },
+    ])->all();
+
+    $response = $this->getJson("/api/v1/group-comparison?school_grade_id={$grade}&school_year={$year}")->assertOk();
+    $response->assertJsonPath('data.groups.1.subject_averages.0.subject_name', 'Lengua')
+        ->assertJsonPath('data.groups.1.subject_averages.0.levels', $expected)
+        ->assertJsonPath('data.groups.1.subject_averages.0.average', null)
+        // Switch on but no school equivalence: the teacher's numbers stay out.
+        ->assertJsonPath('data.groups.1.subject_averages.0.school_average', null)
+        // Matemática (numeric scores, as in 7.°CB): unchanged, no levels.
+        ->assertJsonPath('data.groups.1.subject_averages.1.average', 6)
+        ->assertJsonPath('data.groups.1.subject_averages.1.levels', [])
+        ->assertJsonPath('data.groups.1.subject_averages.1.school_average', null);
+});
+
+it('adds the average through the school equivalence only with PA-094 on and the equivalence configured', function () {
+    ['psycho' => $psycho, 'grade' => $grade, 'year' => $year, 'b' => $b, 'school' => $school] = comparisonScenario();
+    $this->seed(OfficialScaleSeeder::class);
+    $scale = OfficialScale::query()->where('key', 'anep_ebi_primary')->with('levels')->firstOrFail();
+    foreach ($scale->levels as $level) {
+        SchoolScaleEquivalence::query()->create(['school_id' => $school->id, 'official_scale_level_id' => $level->id, 'numeric_grade' => min(10, $level->position + 5)]);
+    }
+    $language = Subject::factory()->create(['school_id' => $school->id, 'name' => 'Lengua']);
+    $test = Assessment::factory()->for($b)->create(['subject_id' => $language->id]);
+    AssessmentResult::factory()->for($test)->for($b->students[0])->create(['score' => null, 'official_scale_level_id' => $scale->levels[0]->id]);
+    AssessmentResult::factory()->for($test)->for($b->students[1])->create(['score' => null, 'official_scale_level_id' => $scale->levels[1]->id]);
+    Sanctum::actingAs($psycho);
+    $url = "/api/v1/group-comparison?school_grade_id={$grade}&school_year={$year}";
+    $expected = round((min(10, $scale->levels[0]->position + 5) + min(10, $scale->levels[1]->position + 5)) / 2, 1);
+
+    // Switch off: no number at all, even with the equivalence configured.
+    $this->getJson($url)->assertOk()->assertJsonPath('data.groups.1.subject_averages.0.school_average', null);
+
+    $school->update(['show_primary_numeric_grade' => true]);
+    $this->getJson($url)->assertOk()
+        ->assertJsonPath('data.groups.1.subject_averages.0.school_average', $expected)
+        ->assertJsonPath('data.groups.1.subject_averages.0.average', null)
+        ->assertJsonPath('data.groups.1.subject_averages.0.levels.0.count', 1)
+        ->assertJsonPath('data.groups.1.subject_averages.0.levels.1.count', 1);
+
+    // A level missing from the equivalence: no partial mean.
+    SchoolScaleEquivalence::query()->where('official_scale_level_id', $scale->levels[1]->id)->delete();
+    $this->getJson($url)->assertOk()->assertJsonPath('data.groups.1.subject_averages.0.school_average', null);
+});
+
+it('never uses another school equivalence', function () {
+    ['psycho' => $psycho, 'grade' => $grade, 'year' => $year, 'b' => $b, 'school' => $school] = comparisonScenario();
+    $this->seed(OfficialScaleSeeder::class);
+    $scale = OfficialScale::query()->where('key', 'anep_ebi_primary')->with('levels')->firstOrFail();
+    $other = School::factory()->create();
+    SchoolScaleEquivalence::query()->create(['school_id' => $other->id, 'official_scale_level_id' => $scale->levels[0]->id, 'numeric_grade' => 7]);
+    $school->update(['show_primary_numeric_grade' => true]);
+    $language = Subject::factory()->create(['school_id' => $school->id, 'name' => 'Lengua']);
+    $test = Assessment::factory()->for($b)->create(['subject_id' => $language->id]);
+    AssessmentResult::factory()->for($test)->for($b->students[0])->create(['score' => null, 'official_scale_level_id' => $scale->levels[0]->id]);
+    Sanctum::actingAs($psycho);
+
+    $this->getJson("/api/v1/group-comparison?school_grade_id={$grade}&school_year={$year}")->assertOk()
+        ->assertJsonPath('data.groups.1.subject_averages.0.school_average', null);
 });
 
 it('keeps showing the latest banded application while a newer one has no scores yet', function () {

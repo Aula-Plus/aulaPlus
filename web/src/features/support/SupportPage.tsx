@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
-import { useLocation } from "react-router-dom"
+import { useLocation, useSearchParams } from "react-router-dom"
 import { z } from "zod"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
@@ -38,7 +38,13 @@ const kindOptions: { value: SupportMessageKind; label: string; hint: string }[] 
  */
 export function SupportPage() {
   const location = useLocation()
-  const from = (location.state as { from?: string } | null)?.from ?? null
+  const [params] = useSearchParams()
+  // From the menu the screen comes in the router state; from an error notice,
+  // which opens this page in a new tab, in `?desde=` (a path of the app only).
+  const fromQuery = params.get("desde")
+  const from =
+    (location.state as { from?: string } | null)?.from ??
+    (fromQuery && fromQuery.startsWith("/") && !fromQuery.startsWith("//") ? fromQuery : null)
   const [sent, setSent] = useState(false)
   const [error, setError] = useState<string | null>(null)
 

@@ -30,7 +30,17 @@ export function NoticeText({ notice, studentName }: { notice: AppNotification; s
         <span>
           Se canceló «{data.title}» del {formatShortDate(data.date)}
           {data.time ? ` a las ${data.time}` : ""}
-          {data.cancelled_by_name ? `: ${data.cancelled_by_name} lo borró` : ""}. Ya no está en tu calendario.
+          {data.cancelled_by_name
+            ? `: ${data.cancelled_by_name} ${data.event_type === "meeting" ? "lo canceló" : "lo borró"}`
+            : ""}
+          . Ya no está en tu calendario.
+        </span>
+      )
+    case "calendar_event_uninvited":
+      return (
+        <span>
+          {data.removed_by_name ?? "Alguien"} te sacó de «{data.title}» del {formatShortDate(data.date)}
+          {data.time ? ` a las ${data.time}` : ""}. Ya no está en tu calendario.
         </span>
       )
     case "calendar_event_rescheduled":

@@ -52,6 +52,7 @@ use App\Http\Controllers\MaterialController;
 use App\Http\Controllers\MeetingSheetActionController;
 use App\Http\Controllers\MeetingSheetController;
 use App\Http\Controllers\MeetingSheetTypeController;
+use App\Http\Controllers\MyWorkController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\NumericGradeSettingsController;
 use App\Http\Controllers\OfficialScaleController;
@@ -110,9 +111,9 @@ Route::post('/login', [AuthenticatedSessionController::class, 'store'])
 // Public, token-gated invitation acceptance (no session yet). The token is the
 // authorization gate; both routes are rate-limited.
 Route::get('/invitations/{token}', [InvitationController::class, 'show'])
-    ->middleware('throttle:10,1');
+    ->middleware('throttle:10,1,invitation-show:');
 Route::post('/invitations/{token}/accept', [InvitationController::class, 'accept'])
-    ->middleware('throttle:10,1');
+    ->middleware('throttle:10,1,invitation-accept:');
 
 // Authenticated endpoints. Every route below requires a valid first-party
 // session (or bearer token) resolved by the "sanctum" guard.
@@ -195,7 +196,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
         Route::delete('/ai-instructions/{instruction}', [SchoolAIInstructionController::class, 'destroy']);
         Route::get('/judgment-style-previews/options', [SchoolAIInstructionController::class, 'previewOptions']);
         Route::post('/judgment-style-previews', [SchoolAIInstructionController::class, 'storePreview'])
-            ->middleware('throttle:5,1');
+            ->middleware('throttle:5,1,judgment-preview:');
         Route::get('/judgment-style-previews/{preview}', [SchoolAIInstructionController::class, 'showPreview']);
         Route::put('/students/{student}/team-summary', [StudentTeamSummaryController::class, 'update']);
 
@@ -210,7 +211,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
         Route::put('/reports/{report}/anonymized-text', [ReportDocumentController::class, 'updateText']);
         // Each confirmation is a paid AI call (cost control, like the other AI endpoints).
         Route::post('/reports/{report}/confirm-send', [ReportDocumentController::class, 'confirmSend'])
-            ->middleware('throttle:5,1');
+            ->middleware('throttle:5,1,report-confirm-send:');
         Route::post('/reports/{report}/proposals', [AccommodationProposalController::class, 'store']);
         Route::post('/accommodation-proposals/{proposal}/review', [AccommodationProposalController::class, 'review']);
         Route::get('/education-levels', [EducationLevelController::class, 'index']);
@@ -264,7 +265,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
         Route::get('/comment-trend-settings', [CommentTrendSettingsController::class, 'show']);
         Route::put('/comment-trend-settings', [CommentTrendSettingsController::class, 'update']);
 
-        Route::post('/support-messages', [SupportMessageController::class, 'store'])->middleware('throttle:10,1');
+        Route::post('/support-messages', [SupportMessageController::class, 'store'])->middleware('throttle:10,1,support-message:');
 
         Route::get('/schools/{school}/adoption-dashboard', [AdoptionDashboardController::class, 'show']);
         Route::get('/schools/{school}/adoption-dashboard/teachers', [AdoptionDashboardController::class, 'teachers']);
@@ -332,8 +333,8 @@ Route::middleware('auth:sanctum')->group(function (): void {
         // Psicopedagogía and Dirección read it, Psicopedagogía marks lines
         // (AIInputMarkPolicy).
         Route::get('/groups/{group}/ai-input', [AIInputReviewController::class, 'show']);
-        Route::post('/groups/{group}/ai-input/marks', [AIInputReviewController::class, 'store'])->middleware(['throttle:30,1', 'group.writable']);
-        Route::post('/ai-input-marks/{mark}/adjustment-ok', [AIInputReviewController::class, 'confirmAdjustment'])->middleware('throttle:30,1');
+        Route::post('/groups/{group}/ai-input/marks', [AIInputReviewController::class, 'store'])->middleware(['throttle:30,1,ai-input-mark:', 'group.writable']);
+        Route::post('/ai-input-marks/{mark}/adjustment-ok', [AIInputReviewController::class, 'confirmAdjustment'])->middleware('throttle:30,1,ai-input-adjustment:');
         // Screen 05 «Comparativa por año de cursada» (Psicopedagogía y Dirección).
         Route::get('/group-comparison/options', [GroupComparisonController::class, 'options']);
         Route::get('/group-comparison', [GroupComparisonController::class, 'show']);
@@ -342,7 +343,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
 
         // Session 5: AI teaching assistant (docs/prompts/05-asistente-ia-
         // docente.md). The assistant proposes drafts; the teacher applies or
-        // discards. Only generation is throttled (cost control, per school).
+        // discards. Only generation is throttled (per teacher and per school).
         Route::post('/groups/{group}/assistant/generate', [AIProposalController::class, 'generate'])
             ->middleware('group.writable')
             ->middleware('throttle:ai-proposal-generate');
@@ -521,7 +522,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
         // 1dfd3mc56kr): what the caller could open, by name or title. The
         // term may hold a student's name: it is never logged, and it travels
         // in the request body (POST), never in the URL (Eitán, 26/11).
-        Route::post('/search', GlobalSearchController::class)->middleware('throttle:120,1');
+        Route::post('/search', GlobalSearchController::class)->middleware('throttle:120,1,search:');
         Route::get('/calendar', [CalendarController::class, 'index']);
         Route::get('/calendar-events/audience-options', [CalendarController::class, 'audienceOptions']);
         Route::post('/calendar-events', [CalendarController::class, 'store']);
@@ -531,6 +532,16 @@ Route::middleware('auth:sanctum')->group(function (): void {
         // Screens 14–15 (ClickUp 86e3jujh0): «Tus clases», one confirmed
         // class and its one-tap closing («Todo / Una parte / Nada»).
         Route::get('/my-classes', [ClassSessionController::class, 'index']);
+        // «Mis clases» and «Mis evaluaciones» (ClickUp 1dfd3mc6fjv): a
+        // teacher's accumulated classes and assessments, with filters.
+        Route::get('/my-class-sessions', [MyWorkController::class, 'classes']);
+        Route::get('/my-assessments', [MyWorkController::class, 'assessments']);
+        // Delivery 2: Psicopedagogía and Dirección see the classes and
+        // assessments of a group (its profile) and of a student (their profile).
+        Route::get('/groups/{group}/work/class-sessions', [MyWorkController::class, 'groupClasses']);
+        Route::get('/groups/{group}/work/assessments', [MyWorkController::class, 'groupAssessments']);
+        Route::get('/students/{student}/work/class-sessions', [MyWorkController::class, 'studentClasses']);
+        Route::get('/students/{student}/work/assessments', [MyWorkController::class, 'studentAssessments']);
         Route::get('/class-sessions/{classSession}', [ClassSessionController::class, 'show'])->whereNumber('classSession');
         Route::post('/class-sessions/{classSession}/close', [ClassSessionController::class, 'close'])
             ->middleware('group.writable')
@@ -576,6 +587,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
             Route::post('/meetings', [PsychopedagogyMeetingController::class, 'store']);
             Route::put('/meetings/{meeting}', [PsychopedagogyMeetingController::class, 'update'])->whereNumber('meeting');
             Route::post('/meetings/{meeting}/complete', [PsychopedagogyMeetingController::class, 'complete'])->whereNumber('meeting');
+            Route::post('/meetings/{meeting}/cancel', [PsychopedagogyMeetingController::class, 'cancel'])->whereNumber('meeting');
             Route::get('/companions', [TherapeuticCompanionController::class, 'index']);
             Route::post('/companions', [TherapeuticCompanionController::class, 'store']);
             Route::patch('/companions/{companion}', [TherapeuticCompanionController::class, 'update'])->whereNumber('companion');
@@ -634,7 +646,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
         // asks for a regime correction.
         Route::get('/onboarding', [OnboardingController::class, 'show']);
         Route::post('/onboarding/regime-correction', [OnboardingController::class, 'requestRegimeCorrection'])
-            ->middleware('throttle:10,1');
+            ->middleware('throttle:10,1,regime-correction:');
 
         Route::post('/users', [UserController::class, 'store']);
         Route::get('/users/{user}', [UserController::class, 'show']);

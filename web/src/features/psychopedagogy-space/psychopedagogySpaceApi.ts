@@ -49,6 +49,18 @@ export async function createMeeting(input: MeetingInput): Promise<Psychopedagogy
   return data.data
 }
 
+/** «Editar»: the server tells who stays («Cambió…») and who is taken out. */
+export async function updateMeeting(id: number, input: MeetingInput): Promise<PsychopedagogyMeeting> {
+  const { data } = await api.put<{ data: PsychopedagogyMeeting }>(`/api/v1/psychopedagogy/meetings/${id}`, input)
+  return data.data
+}
+
+/** «Cancelar»: it stays in the agenda as cancelled and leaves every calendar («Se canceló…»). */
+export async function cancelMeeting(id: number): Promise<PsychopedagogyMeeting> {
+  const { data } = await api.post<{ data: PsychopedagogyMeeting }>(`/api/v1/psychopedagogy/meetings/${id}/cancel`)
+  return data.data
+}
+
 export async function completeMeeting(
   id: number,
   input: { note?: string; scope?: ObservationScope } = {},
@@ -70,12 +82,19 @@ export async function fetchCompanions(): Promise<TherapeuticCompanion[]> {
   return data.data
 }
 
+/** One role row: subject (`null` = «Todas»), moment and what the companion does. */
+export interface CompanionSpecificationInput {
+  subject_id: number | null
+  moment: string | null
+  activity: string
+}
+
 export interface CompanionInput {
   student_id?: number
   name: string
   weekly_hours: number
   days: Weekday[]
-  role?: string | null
+  specifications: CompanionSpecificationInput[]
 }
 
 export async function createCompanion(input: CompanionInput): Promise<TherapeuticCompanion> {

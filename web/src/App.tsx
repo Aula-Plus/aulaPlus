@@ -7,7 +7,7 @@ import { DashboardPage } from "@/pages/DashboardPage"
 import { NotFoundPage } from "@/pages/NotFoundPage"
 import { GroupsListPage } from "@/features/groups/GroupsListPage"
 import { GroupFormPage } from "@/features/groups/GroupFormPage"
-import { GroupUpcomingPage } from "@/features/groups/GroupUpcomingPage"
+import { GroupUpcomingRedirect } from "@/features/groups/GroupUpcomingSection"
 import { StudentsListPage } from "@/features/students/StudentsListPage"
 import { StudentFormPage } from "@/features/students/StudentFormPage"
 import { StudentTrackingPage } from "@/features/tracking/StudentTrackingPage"
@@ -42,6 +42,8 @@ import { IndicatorsPage } from "@/features/indicators/IndicatorsPage"
 import { NewClassPage } from "@/features/classes/NewClassPage"
 import { ClassProposalPage } from "@/features/classes/ClassProposalPage"
 import { ClassPage } from "@/features/classes/ClassPage"
+import { MyWorkPage } from "@/features/my-work/MyWorkPage"
+import { NewAssessmentPage } from "@/features/my-work/NewAssessmentPage"
 import { PsychopedagogySpacePage } from "@/features/psychopedagogy-space/PsychopedagogySpacePage"
 
 function App() {
@@ -119,7 +121,7 @@ function App() {
             path="/clases/:id/proximas"
             element={
               <ProtectedLayout>
-                <GroupUpcomingPage />
+                <GroupUpcomingRedirect />
               </ProtectedLayout>
             }
           />
@@ -194,6 +196,33 @@ function App() {
             element={
               <ProtectedLayout>
                 <ClassPage />
+              </ProtectedLayout>
+            }
+          />
+          {/* «Mis clases» and «Mis evaluaciones» (ClickUp 1dfd3mc6fjv): a
+              teacher's accumulated classes and assessments, with filters. */}
+          <Route
+            path="/mis-clases"
+            element={
+              <ProtectedLayout>
+                <MyWorkPage kind="classes" />
+              </ProtectedLayout>
+            }
+          />
+          <Route
+            path="/mis-evaluaciones"
+            element={
+              <ProtectedLayout>
+                <MyWorkPage kind="assessments" />
+              </ProtectedLayout>
+            }
+          />
+          {/* «Nueva evaluación», the second tab of «Evaluaciones» (delivery 3). */}
+          <Route
+            path="/nueva-evaluacion"
+            element={
+              <ProtectedLayout>
+                <NewAssessmentPage />
               </ProtectedLayout>
             }
           />

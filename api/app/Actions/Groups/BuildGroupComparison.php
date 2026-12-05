@@ -4,9 +4,12 @@ namespace App\Actions\Groups;
 
 use App\Models\AssessmentResult;
 use App\Models\Group;
+use App\Models\OfficialScaleLevel;
+use App\Models\School;
 use App\Models\ScreeningTestApplication;
 use App\Models\ScreeningTestResult;
 use App\Models\User;
+use App\Services\ResultScales;
 use App\Services\StudentGradeAccess;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
@@ -29,6 +32,7 @@ class BuildGroupComparison
     public function __construct(
         protected BuildGroupAccommodationSummary $accommodations,
         protected StudentGradeAccess $gradeAccess,
+        protected ResultScales $scales,
     ) {}
 
     /**
@@ -54,23 +58,47 @@ class BuildGroupComparison
     }
 
     /**
-     * Mean of the numeric results loaded for the group's assessments, per
-     * subject. A scale-level result (Primaria) has no number and is never
-     * converted to one (PA-088), as in the group's performance line; it is
-     * counted in `level_results_count` so the screen can tell «no numeric
-     * grade» apart from «nothing loaded». `average` is null when a subject
-     * only has scale-level results.
+     * Per subject, what the group's loaded assessment results say:
      *
-     * @return list<array{subject_id: int, subject_name: string, average: float|null, results_count: int, level_results_count: int}>
+     * - `average`: mean of the numeric scores (7.°CB, Bachillerato), as the
+     *   group's performance line. A scale-level result (Primaria) has no
+     *   score and never enters it (PA-088).
+     * - `levels`: the scale-level results counted by level, with the names of
+     *   the scale and in its order, every level even when nobody reached it —
+     *   like a screening's bands (Eitán, 14/11, ClickUp 1dfd3mc4bgt). Empty
+     *   when the subject has no level results.
+     * - `school_average`: only when the school turned on «Mostrar la
+     *   calificación numérica junto al nivel de avance» (PA-094) and
+     *   configured its own equivalence, the mean of the level results through
+     *   that equivalence. Numbers a teacher wrote next to a level are never
+     *   averaged (they have no common rule). Null otherwise.
+     *
+     * @return list<array{subject_id: int, subject_name: string, average: float|null, results_count: int, level_results_count: int, levels: list<array{name: string, count: int}>, school_average: float|null}>
      */
     protected function subjectAverages(Group $group, User $viewer): array
     {
         $rule = $this->gradeAccess->forGroup($viewer, $group);
-
-        return $rule->apply(AssessmentResult::query())
+        $loaded = fn () => $rule->apply(AssessmentResult::query())
             ->join('assessments', 'assessments.id', '=', 'assessment_results.assessment_id')
             ->join('subjects', 'subjects.id', '=', 'assessments.subject_id')
-            ->where('assessments.group_id', $group->id)
+            ->where('assessments.group_id', $group->id);
+
+        // Level results by subject and level, read with the same visibility
+        // rule as the averages.
+        $levelCounts = $loaded()
+            ->whereNull('assessment_results.score')
+            ->whereNotNull('assessment_results.official_scale_level_id')
+            ->groupBy('assessments.subject_id', 'assessment_results.official_scale_level_id')
+            ->selectRaw('assessments.subject_id as subject_id, assessment_results.official_scale_level_id as level_id, count(*) as total')
+            ->get()
+            ->groupBy('subject_id');
+
+        $levels = $levelCounts->isEmpty() ? collect() : $this->levelsOfScales(
+            $levelCounts->collapse()->pluck('level_id')->unique()->all(),
+        );
+        $equivalences = $this->schoolEquivalences($group);
+
+        return $loaded()
             ->where(fn ($loaded) => $loaded
                 ->whereNotNull('assessment_results.score')
                 ->orWhereNotNull('assessment_results.official_scale_level_id'))
@@ -78,15 +106,103 @@ class BuildGroupComparison
             ->orderBy('subjects.name')
             ->selectRaw('assessments.subject_id as subject_id, subjects.name as subject_name, avg(assessment_results.score) as average, count(assessment_results.score) as results_count, sum(case when assessment_results.score is null then 1 else 0 end) as level_results_count')
             ->get()
-            ->map(fn ($row): array => [
-                'subject_id' => (int) $row->subject_id,
-                'subject_name' => (string) $row->subject_name,
-                'average' => $row->average === null ? null : round((float) $row->average, 1),
-                'results_count' => (int) $row->results_count,
-                'level_results_count' => (int) $row->level_results_count,
+            ->map(function ($row) use ($levelCounts, $levels, $equivalences): array {
+                $counts = collect($levelCounts->get($row->subject_id, []))
+                    ->mapWithKeys(fn ($count) => [(int) $count->level_id => (int) $count->total]);
+
+                return [
+                    'subject_id' => (int) $row->subject_id,
+                    'subject_name' => (string) $row->subject_name,
+                    'average' => $row->average === null ? null : round((float) $row->average, 1),
+                    'results_count' => (int) $row->results_count,
+                    'level_results_count' => (int) $row->level_results_count,
+                    'levels' => $this->countByLevel($counts, $levels),
+                    'school_average' => $this->schoolAverage($counts, $equivalences),
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Every level of the scales the given levels belong to, in scale and then
+     * level order.
+     *
+     * @param  list<int|string>  $levelIds
+     * @return Collection<int, OfficialScaleLevel>
+     */
+    protected function levelsOfScales(array $levelIds): Collection
+    {
+        $scaleIds = OfficialScaleLevel::query()->whereIn('id', $levelIds)->distinct()->pluck('official_scale_id');
+
+        return OfficialScaleLevel::query()
+            ->whereIn('official_scale_id', $scaleIds)
+            ->orderBy('official_scale_id')
+            ->orderBy('position')
+            ->get();
+    }
+
+    /**
+     * The level results of one subject counted by level: every level of the
+     * scales used, in order, zero included.
+     *
+     * @param  Collection<int, int>  $counts  level id → results
+     * @param  Collection<int, OfficialScaleLevel>  $levels
+     * @return list<array{name: string, count: int}>
+     */
+    protected function countByLevel(Collection $counts, Collection $levels): array
+    {
+        if ($counts->isEmpty()) {
+            return [];
+        }
+
+        $scaleIds = $levels->whereIn('id', $counts->keys()->all())->pluck('official_scale_id')->unique();
+
+        return $levels
+            ->whereIn('official_scale_id', $scaleIds->all())
+            ->map(fn (OfficialScaleLevel $level): array => [
+                'name' => (string) $level->name,
+                'count' => (int) ($counts[$level->id] ?? 0),
             ])
             ->values()
             ->all();
+    }
+
+    /**
+     * The school's equivalence (level id → number), only when the school
+     * shows the number next to the level (PA-094); empty otherwise.
+     *
+     * @return array<int, int>
+     */
+    protected function schoolEquivalences(Group $group): array
+    {
+        $school = School::query()->find($group->school_id);
+
+        return $school?->show_primary_numeric_grade ? $this->scales->equivalences($school) : [];
+    }
+
+    /**
+     * Mean of the level results through the school's equivalence; null when
+     * there are none, or when one of their levels has no number in it.
+     *
+     * @param  Collection<int, int>  $counts  level id → results
+     * @param  array<int, int>  $equivalences
+     */
+    protected function schoolAverage(Collection $counts, array $equivalences): ?float
+    {
+        $sum = 0;
+        $total = 0;
+        foreach ($counts as $levelId => $count) {
+            // A level with no number in the equivalence would leave results
+            // out of the mean: then there is no school average at all.
+            if (! isset($equivalences[$levelId])) {
+                return null;
+            }
+            $sum += $equivalences[$levelId] * $count;
+            $total += $count;
+        }
+
+        return $total === 0 ? null : round($sum / $total, 1);
     }
 
     /**

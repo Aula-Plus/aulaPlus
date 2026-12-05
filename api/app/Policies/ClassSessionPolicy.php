@@ -45,6 +45,28 @@ class ClassSessionPolicy
         return $this->view($user, $classSession);
     }
 
+    /**
+     * «Mis clases» (ClickUp 1dfd3mc6fjv): a teacher's own accumulated classes.
+     * Psicopedagogía and Dirección see them from the group and the student
+     * instead, so they have no such list.
+     */
+    public function listOwn(User $user): bool
+    {
+        return $user->hasRole(Role::Teacher->value);
+    }
+
+    /**
+     * The classes of a group (in its profile, «Programa y cobertura») and of a
+     * student (in their profile), with filters (ClickUp 1dfd3mc6fjv, delivery
+     * 2): Psicopedagogía and Dirección only, read-only. A teacher has «Mis
+     * clases» instead. Whether the group or student itself is
+     * visible is checked apart (GroupPolicy::view / StudentPolicy::view).
+     */
+    public function listSchoolWide(User $user): bool
+    {
+        return $user->hasAnyRole(Role::schoolWideValues());
+    }
+
     public function create(User $user): bool
     {
         return $user->hasRole(Role::Teacher->value);
