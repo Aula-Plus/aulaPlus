@@ -18,7 +18,8 @@ use App\Models\User;
  * - Psychopedagogy and the co-responsible teacher both read and edit it (R6),
  *   with no proposal/confirmation step. Direction reads it, without editing.
  *   Any other teacher gets 403: the per-subject view for the student's other
- *   teachers comes with the planning (delivery 5).
+ *   teachers comes with the planning (delivery 5). The co-responsible
+ *   teacher loses the access when they stop teaching the student.
  * - `situation_summary` is written by psychopedagogy and read by
  *   psychopedagogy and direction — never the teacher, never the AI (R5,
  *   rule 11).
@@ -79,10 +80,21 @@ class PersonalProgramPolicy
         return $user->hasAnyRole(Role::schoolWideValues());
     }
 
+    /**
+     * The co-responsible teacher, while they still teach the student: being
+     * taken off the student's groups ends the access (rule 11), the same
+     * check made when they are chosen (PersonalProgramController::coTeacher).
+     */
     private function isCoTeacher(User $user, PersonalProgram $program): bool
     {
-        return $program->co_teacher_id !== null
-            && $program->co_teacher_id === $user->id
-            && $user->hasRole(Role::Teacher->value);
+        if ($program->co_teacher_id === null
+            || $program->co_teacher_id !== $user->id
+            || ! $user->hasRole(Role::Teacher->value)) {
+            return false;
+        }
+
+        $student = $program->student;
+
+        return $student !== null && $user->teachesStudent($student);
     }
 }

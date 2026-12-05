@@ -191,6 +191,25 @@ it('keeps a PTP from a teacher who is not co-responsible', function () {
     $this->getJson("/api/v1/students/{$s['tobias']->id}/personal-programs")->assertOk()->assertJsonCount(0, 'data');
 });
 
+it('ends the co-responsible teacher access once they no longer teach the student', function () {
+    Notification::fake();
+    $s = ptpScenario();
+    Sanctum::actingAs($s['psycho']);
+    $id = $this->postJson('/api/v1/personal-programs', ptpPayload($s))->json('data.id');
+
+    // Direction takes Mariana off 5°A.
+    $s['groupA']->teachers()->detach($s['mariana']->id);
+    Notification::fake();
+
+    Sanctum::actingAs($s['mariana']);
+    $this->getJson("/api/v1/personal-programs/{$id}")->assertForbidden();
+    $this->patchJson("/api/v1/personal-programs/{$id}", ['strengths' => 'x'])->assertForbidden();
+
+    Sanctum::actingAs($s['psycho']);
+    $this->patchJson("/api/v1/personal-programs/{$id}", ['attendance_mode' => 'Cursado con apoyo'])->assertOk();
+    Notification::assertNotSentTo($s['mariana'], PersonalProgramEditedNotification::class);
+});
+
 it('lists a student PTPs for those who may open them, in the file', function () {
     $s = ptpScenario();
     Sanctum::actingAs($s['psycho']);

@@ -252,7 +252,9 @@ class PersonalProgramController extends Controller
     {
         if ($editor->hasRole(Role::Psychopedagogue->value)) {
             $teacher = $program->coTeacher()->first();
-            if ($teacher && $teacher->id !== $editor->id) {
+            // A co-responsible teacher who no longer teaches the student
+            // can't open the PTP, so they aren't told about it either.
+            if ($teacher && $teacher->id !== $editor->id && $teacher->can('view', $program)) {
                 $action = $teacher->id !== $previousCoTeacher ? 'created' : 'edited';
                 $teacher->notify(new PersonalProgramEditedNotification($program, $editor, $action));
             }
