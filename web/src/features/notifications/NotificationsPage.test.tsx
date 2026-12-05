@@ -53,11 +53,14 @@ describe("NotificationsPage", () => {
       "href",
       "/alumnos/7/seguimiento",
     )
-    expect(within(item).getByRole("button", { name: "Entendido" })).toBeInTheDocument()
-    // A read notice stays in the history, without «Entendido».
+    expect(within(item).getByRole("button", { name: "Marcar como leída" })).toBeInTheDocument()
+    // A read notice stays in the history, without «Marcar como leída».
     const read = screen.getByText(/te compartió un extracto sobre Tomás Silva/).closest("li")!
-    expect(within(read).queryByRole("button", { name: "Entendido" })).not.toBeInTheDocument()
+    expect(within(read).queryByRole("button", { name: "Marcar como leída" })).not.toBeInTheDocument()
     expect(history).toHaveBeenCalledWith("all")
+    expect(
+      screen.getByText("Leer un aviso no resuelve nada: «Marcar como leída» lo marca como leído y lo pendiente sigue en su pantalla."),
+    ).toBeInTheDocument()
   })
 
   it("filters to the unread ones", async () => {
@@ -75,18 +78,18 @@ describe("NotificationsPage", () => {
     expect(screen.queryByText(/extracto sobre Tomás Silva/)).not.toBeInTheDocument()
   })
 
-  it("marks one notice read with «Entendido» and keeps it in the history", async () => {
+  it("marks one notice read with «Marcar como leída» and keeps it in the history", async () => {
     vi.spyOn(alertsApi, "fetchMyAlerts").mockResolvedValue([])
     vi.spyOn(notificationsApi, "fetchNotificationHistory").mockResolvedValue([unreadAccommodation])
     vi.spyOn(scheduledFollowUpsApi, "fetchUnreadNotificationCount").mockResolvedValue(0)
     const markRead = vi.spyOn(scheduledFollowUpsApi, "markNotificationRead").mockResolvedValue()
 
     renderPage()
-    await userEvent.click(await screen.findByRole("button", { name: "Entendido" }))
+    await userEvent.click(await screen.findByRole("button", { name: "Marcar como leída" }))
 
     expect(markRead).toHaveBeenCalledWith("a")
     expect(screen.getByText(/ajuste nuevo vigente/)).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Entendido" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Marcar como leída" })).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Marcar todas como leídas" })).toBeDisabled()
   })
 
@@ -105,7 +108,7 @@ describe("NotificationsPage", () => {
     expect(markAll).toHaveBeenCalled()
     expect(history).toHaveBeenCalledTimes(2)
     expect(await screen.findByText(/Leído/)).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Entendido" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Marcar como leída" })).not.toBeInTheDocument()
   })
 
   it("says when there is nothing unread", async () => {

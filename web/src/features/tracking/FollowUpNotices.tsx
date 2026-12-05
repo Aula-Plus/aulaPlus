@@ -11,7 +11,7 @@ import type { FollowUpsInbox } from "./useFollowUpsInbox"
  * and dismissed — it is not a new alert and asks for nothing. Renders nothing
  * when there are none.
  *
- * `showError`: the Inicio shows a failed «Entendido» here, next to the notice;
+ * `showError`: the Inicio shows a failed «Marcar como leída» here, next to the notice;
  * «Mis seguimientos» shows it at the top of its section.
  */
 export function FollowUpNotices({ inbox, showError = false }: { inbox: FollowUpsInbox; showError?: boolean }) {
@@ -38,7 +38,7 @@ export function FollowUpNotices({ inbox, showError = false }: { inbox: FollowUps
               }
             />
             <Button type="button" size="sm" variant="outline" onClick={() => dismiss(notice.id)}>
-              Entendido
+              Marcar como leída
             </Button>
           </li>
         ))}

@@ -154,7 +154,7 @@ describe("DashboardPage", () => {
     expect(fetchMine).toHaveBeenCalledTimes(1)
     expect(fetchNotices).toHaveBeenCalledTimes(1)
 
-    await userEvent.click(screen.getByRole("button", { name: "Entendido" }))
+    await userEvent.click(screen.getByRole("button", { name: "Marcar como leída" }))
     await waitFor(() => expect(screen.queryByText(/llegó a su fecha sin salida/i)).not.toBeInTheDocument())
   })
 

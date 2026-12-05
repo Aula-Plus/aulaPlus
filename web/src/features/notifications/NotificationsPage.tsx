@@ -23,7 +23,7 @@ const filterLabels: Record<NotificationsFilter, string> = {
  * they come first with the same ways out as in «Alertas y seguimientos».
  *
  * Not a chat and no announcements (P22-DEC-01/02). Reading a notice resolves
- * nothing (P22-DEC-03): «Entendido» only marks it read; what is pending keeps
+ * nothing (P22-DEC-03): «Marcar como leída» only marks it read; what is pending keeps
  * living on its own screen, where each notice links to. Every role sees its
  * own history; which notices each one gets is decided server-side.
  */
@@ -160,7 +160,7 @@ export function NotificationsPage() {
                   </div>
                   {unread && (
                     <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => markOne(notice.id)}>
-                      Entendido
+                      Marcar como leída
                     </Button>
                   )}
                 </li>
@@ -169,7 +169,7 @@ export function NotificationsPage() {
           </ul>
         )}
         <p className="mt-4 text-xs text-muted-foreground">
-          Leer un aviso no resuelve nada: «Entendido» lo marca como leído y lo pendiente sigue en su pantalla.
+          Leer un aviso no resuelve nada: «Marcar como leída» lo marca como leído y lo pendiente sigue en su pantalla.
         </p>
       </SectionCard>
     </div>
