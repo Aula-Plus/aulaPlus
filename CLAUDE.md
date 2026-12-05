@@ -193,8 +193,10 @@ skeleton is done, until explicitly asked:
   «no previsto», free text) and creating classes by hand (without the AI).
 - ~~"PTP y enriquecimiento"~~ — no longer deferred (ClickUp 1dfd3mc4bgc): it is
   defined by screen 06 «Ajustes y PTP» of the living document (screen 09 is only
-  a pointer to it). The inbox and «Revisión anual» are built; the PTP itself is
-  the next delivery of that task.
+  a pointer to it). The inbox, «Revisión anual» and the PTP/PEI itself
+  (`PersonalProgram`, delivery 4: list, create, open, edit) are built; the PTP
+  in the planning (Unidad, Nueva clase/evaluación) and «Importar un informe» /
+  «Lo que pasó al año nuevo» are its next deliveries.
 
 ## Working in this repo
 

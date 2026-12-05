@@ -63,6 +63,17 @@ export function NoticeText({ notice, studentName }: { notice: AppNotification; s
           </Link>
         </span>
       )
+    case "personal_program_edited":
+      return (
+        <span>
+          {data.edited_by_name ?? "Alguien"}{" "}
+          {data.action === "created" ? "te sumó como corresponsable del PTP/PEI" : "editó el PTP/PEI"}
+          {data.student_name ? ` de ${data.student_name}` : " de un alumno"}.{" "}
+          <Link className="underline" to={`/ptp-pei/${data.personal_program_id}`}>
+            Ver el PTP/PEI
+          </Link>
+        </span>
+      )
     case "accommodation_confirmed":
       return (
         <span>

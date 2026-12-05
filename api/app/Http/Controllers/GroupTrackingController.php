@@ -8,6 +8,7 @@ use App\Models\Accommodation;
 use App\Models\Alert;
 use App\Models\Comment;
 use App\Models\Group;
+use App\Models\PersonalProgram;
 use App\Models\TherapeuticCompanion;
 use Illuminate\Http\Request;
 
@@ -68,8 +69,8 @@ class GroupTrackingController extends Controller
         // The dot of the «Alumnos» tab (PA-141, ClickUp 1dfd3mc2wwy, Eitán
         // 03/12): psychopedagogy and direction see, per name, a dot with no
         // number nor text when the student has an accommodation in force, a
-        // PTP in force or a therapeutic companion. A PTP does not exist yet;
-        // it joins this flag when it does. Never sent to a teacher (same
+        // PTP in force (ClickUp 1dfd3mc4bgc delivery 4: a PTP has no end
+        // date) or a therapeutic companion. Never sent to a teacher (same
         // roster argument as the accommodation flag above).
         $withCompanion = $withActiveAccommodations !== null
             ? TherapeuticCompanion::query()
@@ -77,6 +78,11 @@ class GroupTrackingController extends Controller
                 ->whereIn('student_id', $students->modelKeys())
                 ->distinct()
                 ->pluck('student_id')
+                ->merge(PersonalProgram::query()
+                    ->whereIn('student_id', $students->modelKeys())
+                    ->distinct()
+                    ->pluck('student_id'))
+                ->unique()
                 ->flip()
             : null;
 

@@ -44,17 +44,20 @@ import {
   type InboxStudentsStatus,
 } from "./accommodationsPtpApi"
 import * as reportFiles from "@/features/reports/openReportFile"
+import { PersonalProgramsTab } from "@/features/personal-programs/PersonalProgramsTab"
 
-type Tab = "adjustments" | "annual-review"
+type Tab = "adjustments" | "ptp" | "annual-review"
 
 const tabLabels: Record<Tab, string> = {
   adjustments: "Ajustes",
+  ptp: "PTP/PEI",
   "annual-review": "Revisión anual",
 }
 
 /** `?solapa=` value of each tab: the Inicio task opens «Revisión anual» directly. */
 const tabParams: Record<Tab, string> = {
   adjustments: "ajustes",
+  ptp: "ptp-pei",
   "annual-review": "revision-anual",
 }
 
@@ -81,9 +84,10 @@ const CATEGORY_ORDER: AccommodationCategory[] = ["access", "content", "criteria"
  * It has the «Ajustes» and «Revisión anual» tabs. Since delivery 3 (PA-144)
  * «Ajustes» shows «Te toca» on top (the open proposals and the reports with
  * accommodations to review) and, below, the accommodations in force per
- * student, which open on tap. The PTP/PEI, «Importar un informe» and «Lo que
- * pasó al año nuevo» come in later deliveries, as agreed in the task; until the
- * PTP/PEI exists, «Te toca» has no PTP proposals and no «Ver PTP vigente».
+ * student, which open on tap. Delivery 4 (PA-177) adds the «PTP/PEI» tab: the
+ * PTP/PEI is the student's personal program, apart from the accommodations.
+ * «Importar un informe» and «Lo que pasó al año nuevo» come in later
+ * deliveries, as agreed in the task.
  */
 export function AccommodationsPtpPage() {
   const { user } = useAuth()
@@ -110,10 +114,13 @@ function RoleNote({ director }: { director: boolean }) {
 
 function AccommodationsPtpScreen() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const tab: Tab = searchParams.get("solapa") === tabParams["annual-review"] ? "annual-review" : "adjustments"
+  const tab: Tab =
+    (Object.keys(tabParams) as Tab[]).find((key) => tabParams[key] === searchParams.get("solapa")) ?? "adjustments"
   // Bumped after any write from this screen, so both tabs refetch.
   const [refreshKey, setRefreshKey] = useState(0)
   const [pickingStudent, setPickingStudent] = useState(false)
+  // «Nuevo PTP/PEI» reuses the student picker with its own next step.
+  const [pickingFor, setPickingFor] = useState<((studentId: number) => void) | null>(null)
   const [newForStudent, setNewForStudent] = useState<number | null>(null)
   const refresh = useCallback(() => setRefreshKey((current) => current + 1), [])
 
@@ -149,8 +156,24 @@ function AccommodationsPtpScreen() {
 
       {tab === "adjustments" ? (
         <AdjustmentsTab refreshKey={refreshKey} onChanged={refresh} />
+      ) : tab === "ptp" ? (
+        <PersonalProgramsTab pickStudent={(onPick) => setPickingFor(() => onPick)} />
       ) : (
         <AnnualReviewTab refreshKey={refreshKey} />
+      )}
+
+      {pickingFor && (
+        <StudentPickerDialog
+          title="Nuevo PTP/PEI"
+          onOpenChange={(open) => {
+            if (!open) setPickingFor(null)
+          }}
+          onPick={(studentId) => {
+            const next = pickingFor
+            setPickingFor(null)
+            next(studentId)
+          }}
+        />
       )}
 
       {pickingStudent && (
@@ -179,9 +202,11 @@ function AccommodationsPtpScreen() {
 
 /** «Nuevo ajuste» starts by choosing the student it is for. */
 function StudentPickerDialog({
+  title = "Nuevo ajuste",
   onOpenChange,
   onPick,
 }: {
+  title?: string
   onOpenChange: (open: boolean) => void
   onPick: (studentId: number) => void
 }) {
@@ -216,7 +241,7 @@ function StudentPickerDialog({
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Nuevo ajuste</DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         <div className="grid gap-2">
           <Label htmlFor="new-accommodation-student">¿Para qué alumno?</Label>
@@ -770,7 +795,7 @@ function AnnualReviewTab({ refreshKey }: { refreshKey: number }) {
           Cargando…
         </p>
       ) : rows.length === 0 ? (
-        <EmptyState message="No hay alumnos con ajustes vigentes." />
+        <EmptyState message="No hay alumnos con ajustes vigentes ni PTP/PEI." />
       ) : (
         <Table>
           <TableHeader>
@@ -794,9 +819,16 @@ function AnnualReviewTab({ refreshKey }: { refreshKey: number }) {
                 </TableCell>
                 <TableCell>{row.group?.name ?? "Sin grupo"}</TableCell>
                 <TableCell>
-                  {row.accommodations_in_force_count === 1
-                    ? "1 ajuste"
-                    : `${row.accommodations_in_force_count} ajustes`}
+                  {[
+                    (row.personal_programs_count ?? 0) > 0 ? "PTP/PEI" : null,
+                    row.accommodations_in_force_count === 0
+                      ? null
+                      : row.accommodations_in_force_count === 1
+                        ? "1 ajuste"
+                        : `${row.accommodations_in_force_count} ajustes`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </TableCell>
                 <TableCell>
                   {row.last_review
@@ -829,7 +861,7 @@ function AnnualReviewTab({ refreshKey }: { refreshKey: number }) {
         </p>
       )}
       <p className="mt-4 text-xs text-muted-foreground">
-        Nada se da de baja solo. Cuando un alumno con ajustes vigentes no tiene la revisión marcada en
+        Nada se da de baja solo. Cuando un alumno con PTP/PEI o ajustes vigentes no tiene la revisión marcada en
         el año lectivo, aparece como tarea en tu Inicio, y desaparece cuando se marca.
       </p>
     </SectionCard>

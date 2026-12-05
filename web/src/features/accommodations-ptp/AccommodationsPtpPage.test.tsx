@@ -8,6 +8,7 @@ import * as trackingApi from "@/features/tracking/trackingApi"
 import * as reportFiles from "@/features/reports/openReportFile"
 import type { AccommodationInboxRow, Role } from "@/types"
 import * as ptpApi from "./accommodationsPtpApi"
+import * as personalProgramsApi from "@/features/personal-programs/personalProgramsApi"
 import { AccommodationsPtpPage } from "./AccommodationsPtpPage"
 
 function row(overrides: Partial<AccommodationInboxRow>): AccommodationInboxRow {
@@ -231,6 +232,20 @@ describe("AccommodationsPtpPage", () => {
     expect(mark).toHaveBeenCalledWith(12)
     expect(await screen.findAllByText(/· Laura Ferrando$/)).toHaveLength(2)
     expect(screen.queryByRole("button", { name: "Marcar revisado hoy" })).not.toBeInTheDocument()
+  })
+
+  it("has a «PTP/PEI» tab, apart from the accommodations (ClickUp 1dfd3mc4bgc delivery 4)", async () => {
+    const list = vi.spyOn(personalProgramsApi, "fetchPersonalPrograms").mockResolvedValue({
+      rows: [],
+      grades: [],
+      schoolYear: 2026,
+    })
+
+    renderPage("psychopedagogue", "/ajustes-y-ptp?solapa=ptp-pei")
+
+    expect(screen.getByRole("tab", { name: "PTP/PEI" })).toHaveAttribute("aria-selected", "true")
+    expect(await screen.findByText("Todavía no hay PTP/PEI.")).toBeInTheDocument()
+    expect(list).toHaveBeenCalled()
   })
 
   it("pages through the students and keeps the filters", async () => {

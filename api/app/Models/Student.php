@@ -182,4 +182,10 @@ class Student extends Model
             fn ($q) => $q->whereHas('teachers', fn ($qq) => $qq->where('users.id', $user->id))
         );
     }
+
+    /** The student's PTP/PEI (screen 06, ClickUp 1dfd3mc4bgc delivery 4). */
+    public function personalPrograms(): HasMany
+    {
+        return $this->hasMany(PersonalProgram::class);
+    }
 }

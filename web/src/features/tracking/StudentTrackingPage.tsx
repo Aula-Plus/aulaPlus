@@ -25,6 +25,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { EmptyState } from "@/components/ui/empty-state"
 import { groupUpcomingPath } from "@/features/groups/upcomingApi"
 import { WorkListSection } from "@/features/my-work/WorkListSection"
+import { StudentPersonalProgramsCard } from "@/features/personal-programs/StudentPersonalProgramsCard"
 import { PageHeader } from "@/components/ui/page-header"
 import { SectionCard } from "@/components/ui/section-card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -366,6 +367,10 @@ export function StudentTrackingPage() {
 
         {tab === "adjustments" && (
           <>
+          {/* The PTP/PEI, apart from the accommodations (ClickUp 1dfd3mc4bgc
+              delivery 4, PA-177). The server lists only what the caller may
+              open. */}
+          <StudentPersonalProgramsCard studentId={studentId} />
           {tracking.accommodations && (
             <SectionCard
               title="Ajustes vigentes"

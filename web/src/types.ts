@@ -841,6 +841,8 @@ export interface AnnualReviewRow {
   student: { id: number; name: string }
   group: { id: number; name: string } | null
   accommodations_in_force_count: number
+  /** PTP/PEI of the student (ClickUp 1dfd3mc4bgc delivery 4): they are reviewed yearly too. */
+  personal_programs_count?: number
   last_review: { reviewed_on: string; reviewed_by_name: string | null; school_year: number } | null
   reviewed_this_year: boolean
 }
@@ -1368,6 +1370,7 @@ export interface AppNotification {
     | AlertOverdueNotice
     | AccommodationProposalReturnedNotice
     | AccommodationConfirmedNotice
+    | PersonalProgramEditedNotice
     | CommentSharedNotice
     | ScreeningDesignNotice
     | MeetingSheetFragmentNotice
@@ -1443,6 +1446,21 @@ export interface CalendarEventCancelledNotice {
  * 1dfd3mc4bgw). Ids only: never its type or content; the server adds
  * `student_name` at read time when the caller may still see the student.
  */
+/**
+ * The other co-responsible of a PTP/PEI created it with me or edited it
+ * (ClickUp 1dfd3mc4bgc delivery 4, PA-177). Ids, the action and the editor's
+ * name only: never any text of the PTP/PEI; `student_name` is added at read
+ * time when the caller may still see the student.
+ */
+export interface PersonalProgramEditedNotice {
+  type: "personal_program_edited"
+  action: "created" | "edited"
+  personal_program_id: number
+  student_id: number
+  edited_by_name: string | null
+  student_name?: string | null
+}
+
 export interface AccommodationConfirmedNotice {
   type: "accommodation_confirmed"
   accommodation_id: number
